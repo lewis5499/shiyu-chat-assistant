@@ -36,7 +36,7 @@ interface ChatMessage {
 }
 
 interface ChatCompletionResponse {
-  choices?: { message?: { content?: string | null } }[];
+  choices?: { finish_reason?: string | null; message?: { content?: string | null } }[];
   error?: { message?: string };
   usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
 }
@@ -65,18 +65,31 @@ async function requestCompletion(
   temperature: number,
 ): Promise<{ content: string; usage?: ChatCompletionResponse['usage'] }> {
   const base = normalizeBaseUrl(config.baseUrl);
-  const model = config.model || 'deepseek-chat';
+  const model = config.model || 'deepseek-flash';
   const payload: Record<string, unknown> = {
     model,
     messages,
     stream: false,
   };
-  if (!/reasoner/i.test(model)) {
+  if (model === 'deepseek-flash') {
+    // The official fast model. We use it in non-thinking mode for quick,
+    // deterministic structured extraction (the old deepseek-chat behavior).
+    payload.thinking = { type: 'disabled' };
     payload.temperature = temperature;
     payload.max_tokens = 4096;
-  }
-  if (json && !/reasoner/i.test(model)) {
-    payload.response_format = { type: 'json_object' };
+    if (json) payload.response_format = { type: 'json_object' };
+  } else if (model === 'deepseek-v4-pro') {
+    // The official stronger model. Thinking is enabled by default; make it
+    // explicit, and leave the output budget unset so reasoning cannot eat a
+    // small max_tokens cap and leave an empty final answer. JSON output works
+    // in thinking mode (verified against the live DeepSeek API).
+    payload.thinking = { type: 'enabled' };
+    if (json) payload.response_format = { type: 'json_object' };
+  } else if (!/reasoner/i.test(model)) {
+    // Custom models / OpenAI-compatible gateways: keep the previous behavior.
+    payload.temperature = temperature;
+    payload.max_tokens = 4096;
+    if (json) payload.response_format = { type: 'json_object' };
   }
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), config.timeoutMs ?? 120_000);
@@ -106,7 +119,12 @@ async function requestCompletion(
       throw new DeepSeekError('DeepSeek 返回了无法解析的响应。');
     }
     const content = parsed.choices?.[0]?.message?.content;
-    if (!content || !content.trim()) throw new DeepSeekError('DeepSeek 没有返回有效内容，请稍后重试。');
+    if (!content || !content.trim()) {
+      if (parsed.choices?.[0]?.finish_reason === 'length') {
+        throw new DeepSeekError('DeepSeek 输出达到长度上限，没有返回完整内容；请重试，或换用其他模型后再试。');
+      }
+      throw new DeepSeekError('DeepSeek 没有返回有效内容，请稍后重试。');
+    }
     return { content, usage: parsed.usage };
   } catch (err) {
     if (err instanceof DeepSeekError) throw err;

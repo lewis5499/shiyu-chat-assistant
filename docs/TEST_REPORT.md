@@ -8,12 +8,12 @@
 | 测试 | 数量 | 结果 |
 | --- | ---: | --- |
 | 本地分析引擎、周期、上下文与归档（`tests/engine.test.ts`） | 7 | 通过 |
-| DeepSeek 客户端、Mock 总结、问答、回复、脱敏（`tests/deepseek.test.ts`） | 6 | 通过 |
+| DeepSeek 客户端、Mock 总结、问答、回复、脱敏、模型名与思考模式（`tests/deepseek.test.ts`） | 7 | 通过 |
 | 归档与回导、媒体还原、去重（`tests/archive-import.test.ts`） | 5 | 通过 |
 | 存储恢复、导入校验、并发、长跑、大数据、超时、默认空工作区、旧示例迁移与自动备份（`tests/robustness.test.ts`） | 11 | 通过 |
 | 独立复核回归：脱敏、消息覆盖、超长分段、引用、校验与备份（`tests/review-regressions.test.ts`） | 7 | 通过 |
 | 微信 4 本机数据库解析：文本/媒体/系统消息、本人识别、时间/人群范围、去重合并（`tests/wechat-local.test.ts`） | 3 | 通过 |
-| **自动化合计** | **39** | **全部通过** |
+| **自动化合计** | **40** | **全部通过** |
 | TypeScript 严格检查、Vite 生产构建、esbuild | — | 通过 |
 | Playwright 界面流程（7 页、生成、证据、待办、聊天总结、提问、导出、深色） | 全流程 | 无页面异常 |
 | Playwright 并发/导入/崩溃恢复测试 | 6 组 | 通过 |
@@ -126,7 +126,7 @@
 - 2 处原生 `<audio controls>` 替换为 `VoicePlayer` 圆角播放条（播放/暂停、拖动进度、时间、键盘调整）；
 - 修复用户截图中的深浅主题 bug：切换主题时通过 IPC 调用 `BrowserWindow.setTitleBarOverlay` 同步更新 Windows 原生最小化/最大化/关闭按钮区域底色与图标色，深色模式不再出现白色方块；同时更新窗口背景色。
 - `scripts/qa-controls.cjs` 逐页确认页面中 `select / datalist / input[type=date] / audio[controls]` 数量为 0，并实际操作了模型菜单、范围下拉、日期选择、待办状态、主题切换；`scripts/qa-flows.cjs` 的自定义报告日期也改为通过日历控件选择。
-- `scripts/qa-wechat-import.cjs` 覆盖本机微信聊天选择、范围、预览、本人身份下拉（Escape 只关菜单不关弹窗）、导入、聊天页与首页渲染。自动化测试总数为 **39**，全部通过。
+- `scripts/qa-wechat-import.cjs` 覆盖本机微信聊天选择、范围、预览、本人身份下拉（Escape 只关菜单不关弹窗）、导入、聊天页与首页渲染。自动化测试总数为 **40**，全部通过。
 
 ### 2.11 默认空工作区，示例数据需主动导入
 
@@ -157,6 +157,15 @@
 - 新增 `scripts/build-macos.command`（在 Mac 上双击即可安装依赖、测试、构建通用 DMG）和 `.github/workflows/build-macos.yml`（macOS runner，手动触发/tag 触发，支持 secrets 签名与公证）；新增 [docs/MACOS_BUILD.md](MACOS_BUILD.md)。
 - **macOS 构建结果**：本机 Windows 上 `electron-builder --mac` 实测直接报 `Build for macOS is supported only on macOS`；改由 GitHub Actions 的 `macos-15-intel` runner 完成构建（run 51300948868 / job 158475589682）。该 job 在 macOS 上通过了 `npm ci`、39 项测试、Vite/esbuild 构建、universal 打包与 artifact 上传；已下载 DMG/ZIP 并核对 SHA-256，确认 ZIP 内是 `拾语.app`（`CAFEBABE` 通用 Mach-O，x64 + arm64 双架构，含 icon.icns/Info.plist/app.asar/随包资源），DMG 含 `koly` UDIF 尾标识。
 - **边界**：Mac 包为**未签名、未公证**的测试包（Release `v1.0.0-mac-unsigned`），**尚未在真实 Mac 桌面上双击、导入、生成总结或测试托盘等人工验收**；首次打开需要右键 → 打开。直接读取 Windows 微信本机库/自动同步仅在 Windows 4.x 可用，Mac 版使用文件导入。详见 [MACOS_BUILD.md](MACOS_BUILD.md)。
+
+### 2.14 DeepSeek 模型名更新（2026-12-23）
+
+- 2026-12-23 核对官方文档：`https://api-docs.deepseek.com/zh-cn/` 与「模型 & 价格」只列出 `deepseek-flash`（DeepSeek-V4.1-Flash-1214，默认开启思考）和 `deepseek-v4-pro`（DeepSeek-V4-Pro-0813，默认开启思考）。官方 2026-04-24 更新日志已说明 `deepseek-chat` / `deepseek-reasoner` 原计划 2026-07-24 停用，属于旧模型名。
+- 用本机已保存的 Key 实测 `/models` 只返回 `deepseek-flash, deepseek-v4-pro`；旧名 `deepseek-chat` 与 `deepseek-reasoner` 当时仍返回 200，实际都由 `deepseek-flash` 响应，前者非思考（`reasoningLen=0`）、后者带思考（`reasoningLen=53`）。因此旧选项虽然暂时可用，但已不代表新模型，界面和文档必须更新。
+- 设置页模型下拉改为 `deepseek-flash` / `deepseek-v4-pro`，默认 `deepseek-flash`。`deepseek-flash` 请求显式 `thinking: {type:'disabled'}`（保留原来快速、非思考、`max_tokens:4096` 的整理体验）；`deepseek-v4-pro` 显式 `thinking: {type:'enabled'}`，不设小 `max_tokens`（避免思考耗尽输出后 `content` 为空），并继续启用 JSON Output；自定义/兼容网关模型不发送 `thinking` 参数，保持原兼容路径。
+- 旧设置迁移：`deepseek-chat` → `deepseek-flash`，`deepseek-reasoner` → `deepseek-v4-pro`（保留原来的“思考”意图；如需低价可手动改为 Flash）。注意官方旧 `reasoner` 别名实际路由到 Flash 的思考模式，而拾语把旧 reasoner 选择迁移到了更强的 Pro；这是界面层选择，文档已说明。
+- 实测新版接口：`deepseek-flash` 非思考 JSON 请求、`deepseek-v4-pro` 思考 JSON 请求均返回合法 JSON；`deepseek-v4-pro` 在仅给 16 tokens 时会因思考占满而没有正文（`finish_reason=length`），因此新版 Pro 请求不设小上限，并在空正文时给出明确错误。
+- `tests/deepseek.test.ts` 新增模型名/思考参数断言（测试数 7），Mock 测试改用 `deepseek-flash`，并验证旧名迁移函数；自动化合计变为 **40**，全部通过。
 
 ## 3. Playwright 端到端结果
 

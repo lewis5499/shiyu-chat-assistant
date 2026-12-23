@@ -12,7 +12,8 @@ import {
   askDeepSeek,
   suggestRepliesDeepSeek,
 } from '../src/main/intelligence';
-import { maskSensitive, testDeepSeekConnection, type DeepSeekConfig } from '../src/main/deepseek';
+import { chatJSON, maskSensitive, testDeepSeekConnection, type DeepSeekConfig } from '../src/main/deepseek';
+import { migrateModelName } from '../src/main/store';
 import { retrieveMessages } from '../src/main/engine/retrieval';
 
 const NOW = new Date(2026, 11, 23, 10, 20, 0).getTime();
@@ -38,6 +39,7 @@ let server: http.Server;
 let baseUrl = '';
 let lastPrompt = '';
 let callCount = 0;
+let lastRequest: any = null;
 let summaryEvidence = '';
 let chatEvidence = '';
 const todayPeriod = resolvePeriod('day', { anchorDate: '2026-12-23' });
@@ -56,13 +58,14 @@ beforeAll(async () => {
   server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/models') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ data: [{ id: 'deepseek-chat' }] }));
+      res.end(JSON.stringify({ data: [{ id: 'deepseek-flash' }, { id: 'deepseek-v4-pro' }] }));
       return;
     }
     let body = '';
     for await (const chunk of req) body += chunk;
     callCount += 1;
     const parsed = JSON.parse(body);
+    lastRequest = parsed;
     const system = parsed.messages?.[0]?.content || '';
     const user = parsed.messages?.[1]?.content || '';
     lastPrompt = user;
@@ -136,7 +139,7 @@ afterAll(async () => {
 });
 
 function config(mask = true): DeepSeekConfig {
-  return { baseUrl, model: 'deepseek-chat', apiKey: 'sk-test-secret-key', mask, timeoutMs: 5000 };
+  return { baseUrl, model: 'deepseek-flash', apiKey: 'sk-test-secret-key', mask, timeoutMs: 5000 };
 }
 
 describe('DeepSeek integration', () => {
@@ -160,7 +163,7 @@ describe('DeepSeek integration', () => {
     const result = await generateDeepSeekSummaryInWorkspace(ws, todayPeriod, 'all', config(true), { now: NOW + 1000 });
     expect(result.reused).toBe(false);
     expect(result.report.engine).toBe('deepseek');
-    expect(result.report.model).toBe('deepseek-chat');
+    expect(result.report.model).toBe('deepseek-flash');
     expect(result.report.headline).toContain('AI：');
     expect(result.report.progress[0].status).toBe('blocked');
     expect(result.report.progress[0].evidenceIds).toEqual([summaryEvidence]);
@@ -172,10 +175,41 @@ describe('DeepSeek integration', () => {
     expect(lastPrompt).not.toContain('13812345678');
     expect(lastPrompt).toContain('138****5678');
     expect(callCount).toBe(1);
+    expect(lastRequest.thinking).toEqual({ type: 'disabled' });
+    expect(lastRequest.temperature).toBeDefined();
+    expect(lastRequest.max_tokens).toBe(4096);
+    expect(lastRequest.response_format).toEqual({ type: 'json_object' });
     // Reuses the stored DeepSeek report when no new message arrived.
     const again = await generateDeepSeekSummaryInWorkspace(ws, todayPeriod, 'all', config(), { now: NOW + 2000 });
     expect(again.reused).toBe(true);
     expect(again.report.id).toBe(result.report.id);
+  });
+
+  it('uses the new official model names with explicit thinking modes', async () => {
+    lastRequest = null;
+    await chatJSON({ ...config(), model: 'deepseek-v4-pro' }, '只输出 json', '{"ok":true}');
+    expect(lastRequest.model).toBe('deepseek-v4-pro');
+    expect(lastRequest.thinking).toEqual({ type: 'enabled' });
+    expect(lastRequest.temperature).toBeUndefined();
+    expect(lastRequest.max_tokens).toBeUndefined();
+    expect(lastRequest.response_format).toEqual({ type: 'json_object' });
+
+    lastRequest = null;
+    await chatJSON(config(), '只输出 json', '{"ok":true}');
+    expect(lastRequest.model).toBe('deepseek-flash');
+    expect(lastRequest.thinking).toEqual({ type: 'disabled' });
+    expect(lastRequest.temperature).toBeDefined();
+    expect(lastRequest.max_tokens).toBe(4096);
+
+    lastRequest = null;
+    await chatJSON({ ...config(), model: 'mock-gateway-model' }, '只输出 json', '{"ok":true}');
+    expect(lastRequest.model).toBe('mock-gateway-model');
+    expect(lastRequest.thinking).toBeUndefined();
+    expect(lastRequest.max_tokens).toBe(4096);
+
+    expect(migrateModelName('deepseek-chat')).toBe('deepseek-flash');
+    expect(migrateModelName('deepseek-reasoner')).toBe('deepseek-v4-pro');
+    expect(migrateModelName('deepseek-flash')).toBe('deepseek-flash');
   });
 
   it('updates one chat context with a DeepSeek incremental digest', async () => {
@@ -218,4 +252,3 @@ describe('DeepSeek integration', () => {
     expect(res.tone).toBe('简洁');
   });
 });
-

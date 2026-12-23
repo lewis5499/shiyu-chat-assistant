@@ -29,7 +29,7 @@ import { Modal, cx, formatBytes } from '../components';
 import { ComboInput } from '../controls';
 
 const DEFAULT_BASE = 'https://api.deepseek.com';
-const MODEL_OPTIONS = ['deepseek-chat', 'deepseek-reasoner'];
+const MODEL_OPTIONS = ['deepseek-flash', 'deepseek-v4-pro'];
 
 interface ConfirmState {
   title: string;
@@ -208,8 +208,9 @@ export default function Settings() {
                     options={MODEL_OPTIONS}
                     onChange={setModel}
                     ariaLabel="模型"
-                    placeholder="deepseek-chat"
+                    placeholder="deepseek-flash"
                   />
+                  <small className="field-help">deepseek-flash：快速整理；deepseek-v4-pro：开启思考，适合复杂分析。旧版 chat / reasoner 会自动迁移到这两项。</small>
                 </div>
               </div>
 

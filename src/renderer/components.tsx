@@ -68,7 +68,7 @@ export function StatusPill({ status }: { status: TaskStatus }) {
 
 export function EngineBadge({ engine, model }: { engine: Engine; model?: string }) {
   const label = engine === 'deepseek'
-    ? (model && model !== 'deepseek-chat' ? `DeepSeek · ${model}` : 'DeepSeek')
+    ? (model && model !== 'deepseek-flash' ? `DeepSeek · ${model}` : 'DeepSeek')
     : '本地分析';
   return (
     <span className={cx('engine-badge', engine === 'deepseek' ? 'engine-ai' : 'engine-local')}>

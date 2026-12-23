@@ -17,9 +17,21 @@ export interface AppStoreOptions {
 
 const DEFAULT_SETTINGS: SettingsStored = {
   baseUrl: 'https://api.deepseek.com',
-  model: 'deepseek-chat',
+  model: 'deepseek-flash',
   maskBeforeSend: true,
 };
+
+// DeepSeek retired the old chat/reasoner names on 2026-07-24. Legacy names still
+// route to the new API for a while, but the settings UI and docs now use the
+// official names: deepseek-flash and deepseek-v4-pro.
+const LEGACY_MODEL_ALIASES: Record<string, string> = {
+  'deepseek-chat': 'deepseek-flash',
+  'deepseek-reasoner': 'deepseek-v4-pro',
+};
+
+export function migrateModelName(model: string): string {
+  return LEGACY_MODEL_ALIASES[model] || model;
+}
 
 function emptyWorkspace(now: number): Workspace {
   return {
@@ -253,7 +265,7 @@ export class AppStore {
       const raw = JSON.parse(fs.readFileSync(this.settingsPath, 'utf8')) as Partial<SettingsStored>;
       return {
         baseUrl: raw.baseUrl || DEFAULT_SETTINGS.baseUrl,
-        model: raw.model || DEFAULT_SETTINGS.model,
+        model: migrateModelName(raw.model || DEFAULT_SETTINGS.model),
         maskBeforeSend: raw.maskBeforeSend !== false,
         apiKeyEnc: raw.apiKeyEnc,
       };

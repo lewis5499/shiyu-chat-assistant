@@ -99,8 +99,10 @@ macOS 测试包已由 GitHub Actions 在 macOS runner 上构建：[下载 Univer
 
 1. 在 [DeepSeek 开放平台](https://platform.deepseek.com/api_keys) 创建 API Key；
 2. 打开「设置」→「DeepSeek 设置」；
-3. 粘贴 Key；Base URL 默认 `https://api.deepseek.com`，模型默认 `deepseek-chat`，也可填 `deepseek-reasoner` 或兼容网关地址；
+3. 粘贴 Key；Base URL 默认 `https://api.deepseek.com`，模型默认 `deepseek-flash`（快速整理，拾语会关闭思考模式）；需要深度分析时可改为 `deepseek-v4-pro`（开启思考，更慢、费用更高），也可填兼容网关的模型名；
 4. 点击「保存并测试连接」。
+
+> DeepSeek 官方文档（2026-12）当前只列出 `deepseek-flash` 与 `deepseek-v4-pro`。旧名 `deepseek-chat` / `deepseek-reasoner` 已停止官方推荐（旧名目前仍可能临时路由到 Flash）；升级后拾语会自动把已保存的 `deepseek-chat` 迁移为 `deepseek-flash`、`deepseek-reasoner` 迁移为 `deepseek-v4-pro`。
 
 ### 发送前自动脱敏
 
@@ -288,7 +290,7 @@ macOS 测试包已由 GitHub Actions 在 macOS runner 上构建：[下载 Univer
 | 点击 exe 无窗口 | 用 `启动拾语-兼容模式.cmd`；确认不在受控/被拦截目录运行；必要时换目录安装 |
 | DeepSeek 401 | Key 无效或过期；在设置中移除并重新粘贴 |
 | DeepSeek 402/429 | 账户余额不足或请求过频；充值/稍后再试 |
-| 模型返回非 JSON | 重试；换回 `deepseek-chat`；报告不会被覆盖 |
+| 模型返回非 JSON | 重试；换回 `deepseek-flash`（快速、非思考）或检查自定义模型名；报告不会被覆盖 |
 | 导入 0 条消息 | 检查格式；TXT 需要时间 + 发送者；优先用 JSON/CSV 导出 |
 | 媒体缺失 | 原导出未包含附件；归档会在 `99_导出说明/缺失附件清单.md` 标明 |
 | 图片打不开 | 本机未导入对应附件或原件被移动；重新导入包含媒体的归档 ZIP |
