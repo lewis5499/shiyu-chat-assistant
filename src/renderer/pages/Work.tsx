@@ -99,9 +99,9 @@ export default function Work() {
           <div className="card">
             <EmptyState
               icon={<ListChecks size={24} />}
-              title="还没有待办事项"
-              description="生成周期总结后，聊天里提到的事情、负责人和截止时间会自动整理到这里。"
-              action={<button className="btn primary" onClick={() => navigate('reports')}><Sparkles size={15} /> 去生成周期总结</button>}
+              title={workspace.messages.length > 0 ? '还没有待办事项' : '还没有聊天记录'}
+              description={workspace.messages.length > 0 ? '生成周期总结后，聊天里提到的事情、负责人和截止时间会自动整理到这里。' : '从本机微信读取，或导入聊天记录后，就可以生成总结并把答应的事情整理成待办。'}
+              action={<button className="btn primary" onClick={() => navigate(workspace.messages.length > 0 ? 'reports' : 'export')}><Sparkles size={15} /> {workspace.messages.length > 0 ? '去生成周期总结' : '去导入聊天记录'}</button>}
             />
           </div>
         ) : (

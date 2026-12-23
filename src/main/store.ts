@@ -152,6 +152,7 @@ export function validateWorkspace(raw: unknown): Workspace {
   if (raw.contexts !== undefined && !isRecord(raw.contexts)) invalidWorkspace('聊天上下文格式无效');
   if (raw.selfName !== undefined && typeof raw.selfName !== 'string') invalidWorkspace('用户名称格式无效');
   if (raw.selfId !== undefined && typeof raw.selfId !== 'string') invalidWorkspace('用户标识格式无效');
+  if (raw.demoExplicit !== undefined && typeof raw.demoExplicit !== 'boolean') invalidWorkspace('示例数据标记格式无效');
   if (Array.isArray(raw.tasks)) {
     if (!raw.tasks.every((t: unknown) => isRecord(t) && typeof t.id === 'string' && typeof t.title === 'string'
       && typeof t.detail === 'string' && oneOf(t.status, ['todo', 'doing', 'done', 'blocked'])
@@ -253,13 +254,12 @@ export class AppStore {
   private readWorkspace(): Workspace {
     let mainDamaged = false;
     if (fs.existsSync(this.workspacePath)) {
+      let loaded: Workspace | null = null;
       try {
         const raw = JSON.parse(fs.readFileSync(this.workspacePath, 'utf8')) as unknown;
-        const workspace = validateWorkspace(raw);
-        this.workspace = workspace;
-        return workspace;
+        loaded = validateWorkspace(raw);
       } catch {
-        // Corrupt workspace: keep a copy for manual recovery, then recreate the demo.
+        // Corrupt workspace: keep a copy for manual recovery, then try the backup.
         mainDamaged = true;
         try {
           const broken = `${this.workspacePath}.broken-${Date.now()}`;
@@ -268,27 +268,68 @@ export class AppStore {
           // best effort only
         }
       }
+      if (loaded) {
+        if (loaded.demo && loaded.demoExplicit !== true) {
+          // Older versions created the demo workspace automatically on first launch.
+          // That data was never requested. But the backup may hold real user data
+          // from before someone loaded the old demo; prefer it when present.
+          const backup = this.readValidBackup();
+          if (backup && !(backup.demo && backup.demoExplicit !== true)) {
+            this.workspace = backup;
+            this.save();
+            return backup;
+          }
+          return this.startEmptyWorkspace();
+        }
+        this.workspace = loaded;
+        return loaded;
+      }
     }
     if (fs.existsSync(this.workspaceBackupPath)) {
       try {
         const restored = validateWorkspace(JSON.parse(fs.readFileSync(this.workspaceBackupPath, 'utf8')) as unknown);
+        if (restored.demo && restored.demoExplicit !== true) {
+          return this.startEmptyWorkspace();
+        }
         this.workspace = restored;
         this.save();
         return restored;
       } catch {
-        // The backup is also unusable; fall through to the demo workspace.
+        // The backup is also unusable; fall through to a clean workspace.
       }
     }
-    const fresh = createDemoWorkspace({
-      now: this.now(),
-      mediaDir: this.mediaDir,
-      demoMediaSourceDir: this.demoMediaSourceDir,
-    });
+    const fresh = emptyWorkspace(this.now());
     this.workspace = fresh;
     this.save();
-    // A damaged main file but no usable backup (or a true first run) falls back to demo.
+    // A damaged main file but no usable backup (or a true first run) starts empty.
     void mainDamaged;
     return fresh;
+  }
+
+  private readValidBackup(): Workspace | null {
+    if (!fs.existsSync(this.workspaceBackupPath)) return null;
+    try {
+      return validateWorkspace(JSON.parse(fs.readFileSync(this.workspaceBackupPath, 'utf8')) as unknown);
+    } catch {
+      return null;
+    }
+  }
+
+  private startEmptyWorkspace(): Workspace {
+    // Only called when dropping an automatically generated old demo. Its copied
+    // demo media is unreferenced and safe to remove; real workspaces never take
+    // this path, so user attachments are never touched here.
+    try {
+      if (fs.existsSync(this.mediaDir)) {
+        for (const entry of fs.readdirSync(this.mediaDir)) {
+          fs.rmSync(path.join(this.mediaDir, entry), { recursive: true, force: true });
+        }
+      }
+    } catch { /* best effort */ }
+    const empty = emptyWorkspace(this.now());
+    this.workspace = empty;
+    this.save();
+    return empty;
   }
 
   getWorkspace(): Workspace {

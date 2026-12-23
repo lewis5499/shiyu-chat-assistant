@@ -51,6 +51,12 @@ async function main() {
   page.on('pageerror', (error) => errors.push(error.message));
   await page.waitForSelector('.rail', { timeout: 15_000 });
   await page.waitForTimeout(1500);
+  const initial = await page.evaluate(async () => {
+    const ws = await window.shiyu.getWorkspace();
+    return { chats: ws.chats.length, messages: ws.messages.length, demo: ws.demo };
+  });
+  console.log('default workspace (must be empty):', JSON.stringify(initial));
+  if (initial.chats !== 0 || initial.messages !== 0 || initial.demo) throw new Error('default workspace is not empty');
   const rail = page.locator('.rail');
   await rail.getByRole('button', { name: '导出', exact: true }).click();
   await page.waitForTimeout(600);

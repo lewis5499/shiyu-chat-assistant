@@ -242,6 +242,8 @@ export interface ExportRecord {
 export interface Workspace {
   version: number;
   demo: boolean;
+  /** true only when the sample dataset was loaded explicitly by the user. */
+  demoExplicit?: boolean;
   selfId: string;
   selfName: string;
   chats: Chat[];

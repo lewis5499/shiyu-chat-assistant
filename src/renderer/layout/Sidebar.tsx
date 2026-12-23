@@ -33,7 +33,7 @@ function timeLabel(ts: number): string {
 }
 
 export default function Sidebar() {
-  const { workspace, activeChatId, navigate, currentPage, openImport } = useApp();
+  const { workspace, activeChatId, navigate, currentPage } = useApp();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<SidebarFilter>('all');
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
@@ -78,7 +78,7 @@ export default function Sidebar() {
           <div className="workspace-meta">
             <div className="workspace-name-row">
               <strong>{workspace.demo ? '星云 2.0 项目' : '我的聊天记录'}</strong>
-              {workspace.demo && <span className="demo-badge">演示</span>}
+            {workspace.demo && <span className="demo-badge">示例</span>}
             </div>
             <span>{workspace.chats.length} 个聊天 · {workspace.messages.length.toLocaleString('zh-CN')} 条消息</span>
           </div>
@@ -100,7 +100,7 @@ export default function Sidebar() {
           <div className="sidebar-empty">
             <Search size={18} />
             <span>{workspace.chats.length === 0 ? '还没有聊天记录' : '没有找到相关聊天'}</span>
-            {workspace.chats.length === 0 && <button className="btn secondary small" onClick={openImport}><Upload size={12} /> 导入聊天记录</button>}
+            {workspace.chats.length === 0 && <button className="btn secondary small" onClick={() => navigate('export')}><Upload size={12} /> 导入聊天记录</button>}
           </div>
         )}
         {groups.map((group) => {

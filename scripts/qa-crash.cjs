@@ -2,6 +2,7 @@ const { chromium } = require('playwright');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { ensureDemo } = require('./qa-demo.cjs');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
@@ -29,6 +30,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sleep(900);
   let page = browser.contexts()[0].pages().find((p) => p.url().includes('index.html')) || browser.contexts()[0].pages()[0];
   await page.waitForSelector('.rail', { timeout: 20_000 });
+  await ensureDemo(page);
   console.log('before crash', await page.locator('.rail i').count(), 'workspace messages', await page.evaluate(async () => (await window.shiyu.getWorkspace()).messages.length));
   const cdp = await page.context().newCDPSession(page);
   try { await cdp.send('Page.crash'); } catch { /* the renderer is expected to crash */ }

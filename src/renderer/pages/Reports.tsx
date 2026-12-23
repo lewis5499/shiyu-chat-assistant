@@ -103,7 +103,7 @@ const DIRECTION_META = {
 
 export default function Reports() {
   const app = useApp();
-  const { workspace, settings, refresh, toast, reportPreset, setReportPreset, openEvidence } = app;
+  const { workspace, settings, refresh, toast, reportPreset, setReportPreset, openEvidence, navigate } = app;
   const todayKey = toDateKey(Date.now());
   const [type, setType] = useState<PeriodType>(reportPreset?.periodType || 'day');
   const [anchorDate, setAnchorDate] = useState(reportPreset?.anchorDate || todayKey);
@@ -296,13 +296,20 @@ export default function Reports() {
             <p>
               {scopeMessages.length > 0
                 ? `${period.label}，${activeScope.label}，共 ${scopeMessages.length} 条消息。${prevMessagesCount > 0 ? `上期有 ${prevMessagesCount} 条消息。` : '第一次生成会查看所选范围内的全部历史消息。'}`
-                : '可以换一个时间段，或者调整聊天范围。'}
+                : workspace.messages.length === 0
+                  ? '还没有聊天记录。先导入聊天记录，再回来生成总结。'
+                  : '可以换一个时间段，或者调整聊天范围。'}
             </p>
             {scopeMessages.length > 0 && (
               <div className="report-empty-actions">
                 <button className="btn primary" onClick={generate}>
                   <Sparkles size={15} /> {aiAvailable ? '用 DeepSeek 生成这份总结' : '生成本地总结'}
                 </button>
+              </div>
+            )}
+            {scopeMessages.length === 0 && workspace.messages.length === 0 && (
+              <div className="report-empty-actions">
+                <button className="btn primary" onClick={() => navigate('export')}>去导入聊天记录 <ArrowRight size={14} /></button>
               </div>
             )}
             <div className="report-empty-stats">

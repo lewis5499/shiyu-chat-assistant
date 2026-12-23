@@ -3,6 +3,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
+const { ensureDemo } = require('./qa-demo.cjs');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -76,6 +77,7 @@ async function main() {
   page.on('pageerror', (error) => { errors.push(error.message); console.log('[pageerror]', error.message); });
   await page.waitForSelector('.rail', { timeout: 20_000 });
   console.log('Page loaded');
+  await ensureDemo(page);
 
   const settingsResult = await page.evaluate(async (baseUrl) => {
     return window.shiyu.saveSettings({ baseUrl, model: 'mock', maskBeforeSend: true, apiKey: 'sk-test-hardening' });

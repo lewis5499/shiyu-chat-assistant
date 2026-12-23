@@ -40,7 +40,10 @@ describe('store durability', () => {
     const make = () => new AppStore({ dataDir, demoMediaSourceDir: DEMO_MEDIA, now: FIXED_NOW });
     const first = make();
     first.init();
+    first.resetDemo();
     expect(first.getWorkspace().messages.length).toBe(515);
+    // A later startup copies the explicit demo state into the backup snapshot.
+    make().init();
     expect(fs.existsSync(first.workspaceBackupPath)).toBe(true);
 
     fs.writeFileSync(first.workspacePath, '{not valid json', 'utf8');
@@ -55,6 +58,7 @@ describe('store durability', () => {
   it('rejects malformed restores without replacing the current workspace', () => {
     const store = new AppStore({ dataDir: path.join(tempDir('shiyu-validate-'), 'data'), demoMediaSourceDir: DEMO_MEDIA, now: FIXED_NOW });
     store.init();
+    store.resetDemo();
     const before = store.getWorkspace();
     const bad = structuredClone(before) as any;
     bad.messages[0].timestamp = 'not-a-number';
@@ -68,9 +72,69 @@ describe('store durability', () => {
     const dataDir = path.join(tempDir('shiyu-atomic-'), 'data');
     const store = new AppStore({ dataDir, demoMediaSourceDir: DEMO_MEDIA, now: FIXED_NOW });
     store.init();
+    store.resetDemo();
     store.save();
     expect(JSON.parse(fs.readFileSync(store.workspacePath, 'utf8')).messages.length).toBe(515);
     expect(fs.readdirSync(dataDir).some((name) => name.endsWith('.tmp'))).toBe(false);
+  });
+
+  it('starts empty and only loads sample data after an explicit request', () => {
+    const dataDir = path.join(tempDir('shiyu-empty-start-'), 'data');
+    const make = () => new AppStore({ dataDir, demoMediaSourceDir: DEMO_MEDIA, now: FIXED_NOW });
+    const store = make();
+    store.init();
+    expect(store.getWorkspace()).toMatchObject({ demo: false, chats: [], messages: [], tasks: [], reports: [] });
+    expect(store.getWorkspace().demoExplicit).toBeUndefined();
+
+    store.resetDemo();
+    expect(store.getWorkspace().messages.length).toBe(515);
+    expect(store.getWorkspace().demo).toBe(true);
+    expect(store.getWorkspace().demoExplicit).toBe(true);
+
+    const reopened = make();
+    reopened.init();
+    expect(reopened.getWorkspace().messages.length).toBe(515);
+    expect(reopened.getWorkspace().demo).toBe(true);
+  });
+
+  it('drops an automatically generated legacy demo workspace on startup', () => {
+    const dataDir = path.join(tempDir('shiyu-legacy-demo-'), 'data');
+    fs.mkdirSync(dataDir, { recursive: true });
+    const legacy = createDemoWorkspace({
+      now: FIXED_NOW,
+      mediaDir: path.join(dataDir, 'media'),
+      demoMediaSourceDir: DEMO_MEDIA,
+    });
+    delete legacy.demoExplicit;
+    fs.writeFileSync(path.join(dataDir, 'workspace.json'), JSON.stringify(legacy));
+    fs.writeFileSync(path.join(dataDir, 'workspace.backup.json'), JSON.stringify(legacy));
+    const store = new AppStore({ dataDir, demoMediaSourceDir: DEMO_MEDIA, now: FIXED_NOW });
+    store.init();
+    expect(store.getWorkspace().messages).toHaveLength(0);
+    expect(store.getWorkspace().demo).toBe(false);
+    expect(store.getWorkspace().demoExplicit).toBeUndefined();
+    expect(fs.readdirSync(store.mediaDir)).toEqual([]);
+  });
+
+  it('keeps real user data from a backup when the main file is an old auto demo', () => {
+    const dataDir = path.join(tempDir('shiyu-legacy-demo-backup-'), 'data');
+    fs.mkdirSync(dataDir, { recursive: true });
+    const legacy = createDemoWorkspace({
+      now: FIXED_NOW,
+      mediaDir: path.join(dataDir, 'media'),
+      demoMediaSourceDir: DEMO_MEDIA,
+    });
+    delete legacy.demoExplicit;
+    const real = structuredClone(legacy);
+    real.demo = false;
+    real.selfName = '真实备份';
+    fs.writeFileSync(path.join(dataDir, 'workspace.json'), JSON.stringify(legacy));
+    fs.writeFileSync(path.join(dataDir, 'workspace.backup.json'), JSON.stringify(real));
+    const store = new AppStore({ dataDir, demoMediaSourceDir: DEMO_MEDIA, now: FIXED_NOW });
+    store.init();
+    expect(store.getWorkspace().demo).toBe(false);
+    expect(store.getWorkspace().messages).toHaveLength(515);
+    expect(store.getWorkspace().selfName).toBe('真实备份');
   });
 });
 

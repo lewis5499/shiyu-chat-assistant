@@ -843,6 +843,7 @@ export function createDemoWorkspace(opts: DemoWorkspaceOptions): Workspace {
   const ws: Workspace = {
     version: 1,
     demo: true,
+    demoExplicit: true,
     selfId: SELF_ID,
     selfName: SELF_NAME,
     chats,

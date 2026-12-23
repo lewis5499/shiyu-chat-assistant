@@ -2,6 +2,7 @@ const { chromium } = require('playwright');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { ensureDemo } = require('./qa-demo.cjs');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -45,6 +46,7 @@ async function main() {
   const go = async (label) => { await rail.getByRole('button', { name: label, exact: true }).click(); await page.waitForTimeout(450); };
   await page.waitForSelector('.rail');
   await page.waitForTimeout(800);
+  await ensureDemo(page);
 
   console.log('Step: dashboard generate/reuse');
   await page.getByRole('button', { name: /更新今日简报/ }).click();

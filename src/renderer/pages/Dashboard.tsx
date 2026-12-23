@@ -62,7 +62,7 @@ function pctChange(current: number, previous: number): string {
 
 export default function Dashboard() {
   const app = useApp();
-  const { workspace, navigate, refresh, toast, openImport, setReportPreset, openEvidence } = app;
+  const { workspace, navigate, refresh, toast, openImport, openWechatImport, importing, setReportPreset, openEvidence } = app;
   const [busy, setBusy] = useState(false);
   const now = Date.now();
   const todayKey = toDateKey(now);
@@ -136,21 +136,26 @@ export default function Dashboard() {
             <EmptyState
               icon={<MessagesSquare size={24} />}
               title="还没有聊天记录"
-              description="导入从 QQ 或微信导出的聊天记录后，就可以按聊天对象整理上下文、生成总结和工作进展。也可以先载入演示数据，看看界面和功能。"
+              description="从本机微信读取，或导入 QQ、微信等工具导出的聊天记录后，就可以按聊天对象整理上下文、生成总结和工作进展。也可以先导入示例数据，看看界面和功能。"
               action={
-                <>
-                  <button className="btn primary" onClick={openImport}><Upload size={15} /> 导入聊天记录</button>
+                <div className="import-card-actions">
+                  <button className="btn primary" onClick={openWechatImport} disabled={importing}>
+                    {importing ? <span className="spinner" /> : <MessageSquareText size={15} />} {importing ? '正在读取…' : '从本机微信读取'}
+                  </button>
+                  <button className="btn secondary" onClick={openImport} disabled={importing}><Upload size={15} /> 选择文件</button>
                   <button
                     className="btn secondary"
+                    disabled={importing}
                     onClick={async () => {
                       await window.shiyu.resetDemo();
                       await refresh();
-                      toast('已载入演示工作区。', 'success');
+                      toast('已导入示例数据。', 'success');
+                      navigate('dashboard');
                     }}
                   >
-                    <Sparkles size={15} /> 载入演示数据
+                    <Sparkles size={15} /> 导入示例数据
                   </button>
-                </>
+                </div>
               }
             />
           </div>

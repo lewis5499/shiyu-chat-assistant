@@ -100,7 +100,23 @@ export default function Chats() {
         <div className="page-head">
           <div><h1>聊天记录</h1></div>
         </div>
-        <div className="page-body"><div className="card"><EmptyState icon={<MessageCircle size={24} />} title="还没有聊天记录" description="导入 QQ 或微信的聊天记录后，就能在左侧看到所有聊天。" action={<button className="btn primary" onClick={app.openImport}>导入聊天记录</button>} /></div></div>
+        <div className="page-body"><div className="card"><EmptyState icon={<MessageCircle size={24} />} title="还没有聊天记录" description="从本机微信读取，或导入 QQ、微信等工具导出的聊天记录后，就能在左侧看到所有聊天。" action={
+          <div className="import-card-actions">
+            <button className="btn primary" onClick={app.openWechatImport} disabled={app.importing}><MessageCircle size={15} /> 从本机微信读取</button>
+            <button className="btn secondary" onClick={app.openImport} disabled={app.importing}><MessageCircle size={15} /> 选择文件</button>
+            <button
+              className="btn secondary"
+              disabled={app.importing}
+              onClick={async () => {
+                await window.shiyu.resetDemo();
+                await refresh();
+                toast('已导入示例数据。', 'success');
+              }}
+            >
+              <Sparkles size={15} /> 导入示例数据
+            </button>
+          </div>
+        } /></div></div>
       </>
     );
   }

@@ -2,6 +2,7 @@ const { chromium } = require('playwright');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { ensureDemo } = require('./qa-demo.cjs');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -49,6 +50,7 @@ async function main() {
   page.on('pageerror', (error) => errors.push(error.message));
   await page.waitForSelector('.rail', { timeout: 15_000 });
   await page.waitForTimeout(1500);
+  await ensureDemo(page);
   const rail = page.locator('.rail');
 
   await rail.getByRole('button', { name: '设置', exact: true }).click();

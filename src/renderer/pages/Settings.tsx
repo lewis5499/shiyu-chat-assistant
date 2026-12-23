@@ -257,7 +257,7 @@ export default function Settings() {
 
           <aside className="settings-side">
             <section className="card settings-card data-card">
-              <div className="inspector-head"><h3>本机数据</h3>{workspace.demo && <span className="demo-badge">演示工作区</span>}</div>
+                <div className="inspector-head"><h3>本机数据</h3>{workspace.demo && <span className="demo-badge">示例工作区</span>}</div>
               <div className="data-path-box">
                 <FolderOpen size={15} />
                 <span title={dataDir}>{displayDataPath(dataDir)}</span>
@@ -294,17 +294,17 @@ export default function Settings() {
               <div className="data-divider" />
               <div className="settings-button-stack">
                 <button className="btn secondary wide small" onClick={() => setConfirm({
-                  title: '要载入演示数据吗？',
-                  body: '会用虚构的「星云 2.0」示例数据替换当前所有内容，包括聊天记录、总结和聊天上下文。DeepSeek 设置不会改变。建议先备份当前数据。',
-                  confirmLabel: '载入演示数据',
+                title: '要导入示例数据吗？',
+                body: '会用虚构的「星云 2.0」示例数据替换当前所有内容，包括聊天记录、总结和聊天上下文。DeepSeek 设置不会改变。建议先备份当前数据。',
+                confirmLabel: '导入示例数据',
                   action: async () => {
                     await window.shiyu.resetDemo();
                     await refresh();
                     setConfirm(null);
-                    toast('已载入演示数据。', 'success');
+                toast('已导入示例数据。', 'success');
                     navigate('dashboard');
                   },
-                })}><RotateCcw size={14} /> 载入演示数据</button>
+              })}><RotateCcw size={14} /> 导入示例数据</button>
                 <button className="btn secondary wide small danger-text" onClick={() => setConfirm({
                   title: '要清空全部聊天数据吗？',
                   body: '会永久删除这台电脑上的聊天记录、图片、语音、总结、聊天上下文、待办事项和提问记录。DeepSeek 设置会保留。此操作不能撤销，请确认已经备份重要数据。',
@@ -314,7 +314,7 @@ export default function Settings() {
                     await window.shiyu.clearAll();
                     await refresh();
                     setConfirm(null);
-                    toast('聊天数据已清空。你可以导入自己的记录，或载入演示数据。', 'info');
+              toast('聊天数据已清空。你可以导入自己的记录，或导入示例数据。', 'info');
                     navigate('dashboard');
                   },
                 })}><Trash2 size={14} /> 清空全部聊天数据</button>

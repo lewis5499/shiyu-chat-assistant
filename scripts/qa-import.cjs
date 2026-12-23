@@ -2,6 +2,7 @@ const { chromium } = require('playwright');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { ensureDemo } = require('./qa-demo.cjs');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
@@ -43,6 +44,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const errs = [];
   page.on('pageerror', (e) => { errs.push(e.message); console.log('[pageerror]', e.message); });
   await page.waitForSelector('.rail');
+  await ensureDemo(page);
   console.log('Test invalid self identity keeps existing workspace');
   const guard = await page.evaluate(async () => {
     const picked = await window.shiyu.pickImportFile();

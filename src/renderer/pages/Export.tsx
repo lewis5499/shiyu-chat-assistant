@@ -139,7 +139,7 @@ export default function ExportPage() {
           <div className="inline-alert demo">
             <Sparkles size={15} />
             <div>
-              <strong>演示工作区</strong>
+              <strong>示例工作区</strong>
               <span>以下内容为虚构示例。</span>
             </div>
             <button className="text-btn" onClick={() => navigate('settings')}>前往设置管理数据 <ArrowRight size={13} /></button>
