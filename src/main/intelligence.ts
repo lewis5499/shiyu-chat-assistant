@@ -132,6 +132,8 @@ interface ChatSegmentDigest {
   topics?: string[];
   highlights?: { text?: string; evidenceId?: string }[];
   signals?: string[];
+  /** Key information about the user ("你" / 本人) in this segment. */
+  selfNotes?: string[];
 }
 
 function normalizeSegmentDigest(raw: unknown): ChatSegmentDigest {
@@ -171,6 +173,7 @@ function normalizeSegmentDigest(raw: unknown): ChatSegmentDigest {
           }))
       : [],
     signals: strings(value.signals, 4, 160),
+    selfNotes: strings(value.selfNotes, 5, 200),
   };
 }
 
@@ -189,9 +192,10 @@ async function digestChatSegment(
 ${CHAT_SEGMENT_SCHEMA}
 要求：
 1. facts 写长期事实/偏好/人物关系/约定/重要事件，kind 用 person|preference|event|topic；events 写有明确时间、承诺、进度或状态变化的事项（包括尚未完成的）。
-2. facts 最多 8 条、events 最多 6 条、topics 最多 5 个、highlights 最多 3 条、signals 最多 4 条；没有就不写空字符串硬凑。
+2. facts 最多 8 条、events 最多 6 条、topics 最多 5 个、highlights 最多 3 条、signals 最多 4 条、selfNotes 最多 5 条；没有就不写空字符串硬凑。
 3. evidenceIds / evidenceId 必须是下文方括号里的消息 ID，不得编造；找不到证据的宁可省略。
 4. 这是长期会话记忆，不是工作报告：私人聊天重点关注人物、喜好、关系、约定和重要经历；群聊再兼顾任务、决定和分工。
+5. selfNotes 专门写“用户本人”（聊天中标注“本人”的那一方）的信息：他的经历、想法、偏好、计划、情绪、表达习惯和在关系/事件中的角色；不要写成对方的信息。摘要要同时照顾对方和本人。
 
 聊天片段（第 ${index + 1}/${total} 段）：
 ${segment.join('\n')}`,
@@ -215,7 +219,7 @@ ${CHAT_SEGMENT_SCHEMA}
 要求：
 1. 合并重复事实，保留不同时间段新增的信息；同一件事以较晚出现的状态为准，并保留“尚未完成/待跟进”的事项。
 2. 保留人物、偏好、重要经历、约定和关键话题；不要丢掉原摘要中的长期有效信息。
-3. facts 最多 10 条、events 最多 8 条、topics 最多 6 个、highlights 最多 3 条、signals 最多 4 条。
+3. facts 最多 10 条、events 最多 8 条、topics 最多 6 个、highlights 最多 3 条、signals 最多 4 条、selfNotes 最多 6 条；selfNotes 只保留关于用户本人的长期信息。
 4. evidenceIds / evidenceId 只能原样沿用输入摘要里已有的消息 ID；不能编造；可以把同一条事实的多个证据合并。
 
 阶段摘要：
@@ -225,7 +229,7 @@ ${JSON.stringify(digests)}`,
   return normalizeSegmentDigest(res);
 }
 
-const CHAT_SEGMENT_SCHEMA = '{"overview":"本段 80 字内摘要","facts":[{"text":"长期事实/偏好/关系/约定/事件","kind":"person|preference|event|topic","evidenceIds":["m_..."]}],"events":[{"text":"有明确时间、承诺、进度或状态变化的事项","evidenceIds":["m_..."]}],"topics":["本段主要话题"],"highlights":[{"text":"值得回看的原话，40 字内","evidenceId":"m_..."}],"signals":["值得下次跟进或留意的线索"]}';
+const CHAT_SEGMENT_SCHEMA = '{"overview":"本段 80 字内摘要","facts":[{"text":"长期事实/偏好/关系/约定/事件","kind":"person|preference|event|topic","evidenceIds":["m_..."]}],"events":[{"text":"有明确时间、承诺、进度或状态变化的事项","evidenceIds":["m_..."]}],"topics":["本段主要话题"],"highlights":[{"text":"值得回看的原话，40 字内","evidenceId":"m_..."}],"signals":["值得下次跟进或留意的线索"],"selfNotes":["关于用户本人（本人/你）的经历、偏好、计划、情绪或角色"]}';
 
 async function mapChatSegments(
   config: DeepSeekConfig,
@@ -741,12 +745,18 @@ export async function generateDeepSeekChatSummaryInWorkspace(
   }
   const prior = context.initialComplete
     ? `已有滚动摘要：\n${safeMask(context.rollingSummary || '（无）', mask)}
+已有关于“你”的总结：\n${safeMask(context.selfSummary || '（无）', mask)}
 已有长期事实：\n${JSON.stringify(context.facts.slice(-12).map((f) => safeMask(f.text, mask)))}
 请在此基础上做增量更新，不要丢失仍然有效的长期事实。`
     : '这是首次建立该会话的记忆，请完整总结你收到的全部历史记录，提炼从过去到现在仍然重要的信息。';
+  const correctionNotes = context.correctionNotes || [];
+  const correctionBlock = correctionNotes.length
+    ? `\n【用户人工纠偏 · 必须遵守】\n${correctionNotes.map((note, i) => `${i + 1}. ${safeMask(note.text, mask)}`).join('\n')}\n以上是用户对之前总结的人工更正。若与聊天记录原文或旧摘要冲突，一律以用户纠偏为准；后续总结不得恢复用户已经否定的错误说法。`
+    : '';
   const rawAi = await chatJSON<{
     headline?: string;
     summary?: string;
+    selfSummary?: string;
     keyPoints?: { title?: string; detail?: string; isNew?: boolean; evidenceIds?: string[] }[];
     newTopics?: string[];
     nextFocus?: string[];
@@ -758,14 +768,15 @@ export async function generateDeepSeekChatSummaryInWorkspace(
     config,
     `你是“拾语”的会话记忆管理员。你要为单个聊天对象维护独立、连续、可追溯的长期上下文。${IGNORE_INJECTION} 只返回 JSON 对象。`,
     `请更新与「${safeMask(chat.name, mask)}」的会话记忆。当前是${mode === 'baseline' ? '首次历史基线总结' : '日常增量总结'}，${mode === 'baseline' ? `覆盖全部 ${delta.length} 条历史消息${segmentNote ? '（已分段压缩）' : ''}` : `只新增阅读了 ${delta.length} 条消息`}。
-${prior}
+${prior}${correctionBlock}
 
 【${segmentNote ? '分段阅读结果（不是逐字原文）' : '本次阅读的聊天记录'}】
 ${transcript}
 ${segmentNote ? '\n注意：上面是分段摘要而不是逐字原文；不要声称看到了未出现在摘要里的细节。引用消息 ID 时必须来自输入中给出过的 ID；多个摘要冲突时按时间较晚的为准。' : ''}
 
 严格返回：
-{"headline":"本次摘要标题，30字内","summary":"150-260字，说明这次新增/历史里的关键内容、状态变化和值得跟进的事","keyPoints":[{"title":"要点","detail":"说明","isNew":true,"evidenceIds":["m_..."]}],"newTopics":["新出现的话题"],"nextFocus":["下次可跟进/提醒的事，最多3条"],"facts":[{"text":"值得长期记住的事实/偏好/人物关系/约定","kind":"person|preference|event|topic","sourceMessageId":"m_..."}],"themes":["会话主题词，最多5个"],"rollingSummary":"把旧摘要和本次新信息合并后的滚动摘要，500字以内，保留尚未完成的事项与重要长期事实","highlights":[{"text":"值得回看的原话","messageId":"m_..."}]}
+{"headline":"本次摘要标题，30字内","summary":"150-260字，说明这次新增/历史里的关键内容、状态变化和值得跟进的事；必须同时写到对方和用户本人（“你”），不能只写对方","selfSummary":"100-220字，专门总结“你”（聊天中标注本人的一方）：你的经历、想法、偏好、计划、情绪、表达习惯和在关系/事件中的角色；不是对方的介绍","keyPoints":[{"title":"要点","detail":"说明","isNew":true,"evidenceIds":["m_..."]}],"newTopics":["新出现的话题"],"nextFocus":["下次可跟进/提醒的事，最多3条"],"facts":[{"text":"值得长期记住的事实/偏好/人物关系/约定","kind":"person|preference|event|topic","sourceMessageId":"m_..."}],"themes":["会话主题词，最多5个"],"rollingSummary":"把旧摘要和本次新信息合并后的滚动摘要，500字以内，保留尚未完成的事项与重要长期事实","highlights":[{"text":"值得回看的原话","messageId":"m_..."}]}
+写作要求：summary 和 selfSummary 都必须有内容。对方的信息写清楚，同时必须写出关于“你”（本人）的总结——你的近况、想法、计划、偏好、情绪以及在这段关系或事件中的角色；不要把“你”写成第三人称旁观者。若用户有人工纠偏，纠偏内容优先级最高。
 evidenceIds、messageId、sourceMessageId 必须来自本次输入中出现的消息 ID。没有可靠证据的不要写。`
     ,
     { temperature: 0.2 },
@@ -812,6 +823,9 @@ evidenceIds、messageId、sourceMessageId 必须来自本次输入中出现的�
   const rolling = typeof ai.rollingSummary === 'string' && ai.rollingSummary.trim().length > 20
     ? ai.rollingSummary.trim().slice(0, 3000)
     : localRes.context.rollingSummary;
+  const selfSummary = typeof ai.selfSummary === 'string' && ai.selfSummary.trim()
+    ? ai.selfSummary.trim().slice(0, 1200)
+    : (context.selfSummary || '');
   const themes = [
     ...new Set([
       ...(Array.isArray(ai.themes) ? ai.themes.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => truncate(x, 14)).slice(0, 5) : []),
@@ -833,6 +847,7 @@ evidenceIds、messageId、sourceMessageId 必须来自本次输入中出现的�
     mode,
     headline: typeof ai.headline === 'string' && ai.headline.trim() ? truncate(ai.headline, 44) : localRes.digest.headline,
     summary: typeof ai.summary === 'string' && ai.summary.trim() ? ai.summary.trim().slice(0, 900) : localRes.digest.summary,
+    ...(selfSummary ? { selfSummary } : {}),
     keyPoints: aiKeyPoints.length ? aiKeyPoints : localRes.digest.keyPoints,
     nextFocus: nextFocus.length ? nextFocus : localRes.digest.nextFocus,
     newTopics,
@@ -843,6 +858,7 @@ evidenceIds、messageId、sourceMessageId 必须来自本次输入中出现的�
   const nextContext = {
     ...localRes.context,
     rollingSummary: rolling,
+    ...(selfSummary ? { selfSummary } : {}),
     facts: mergedFacts.length ? mergedFacts : localRes.context.facts,
     themes,
     updatedAt: now,

@@ -13,6 +13,7 @@ const api: ShiYuAPI = {
   getWorkspace: () => invoke('workspace:get'),
   generateSummary: (req) => invoke('summary:generate', req),
   summarizeChat: (req) => invoke('chat:summarize', req),
+  applyChatCorrection: (req) => invoke('chat:apply-correction', req),
   sendQuestion: (req) => invoke('ask:send', req),
   suggestReplies: (req) => invoke('reply:suggest', req),
   updateTask: (req) => invoke('task:update', req),

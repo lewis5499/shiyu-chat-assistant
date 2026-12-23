@@ -79,11 +79,21 @@ export interface ChatContext {
   /** Exact IDs already included; missing only in older saved data. */
   coveredMessageIds?: string[];
   rollingSummary: string;
+  /** What the assistant knows about the user ("你") in this chat. */
+  selfSummary?: string;
   facts: MemoryFact[];
   themes: string[];
   updatedAt: number | null;
   initialComplete: boolean;
   version: number;
+  /** User-written corrections that future manual AI summaries must respect. */
+  correctionNotes?: ChatCorrectionNote[];
+}
+
+export interface ChatCorrectionNote {
+  id: string;
+  text: string;
+  createdAt: number;
 }
 
 export interface ProgressItem {
@@ -197,12 +207,16 @@ export interface ChatDigest {
   messageCount: number;
   headline: string;
   summary: string;
+  /** A summary focused on the user ("你"): situation, preferences, plans and how they took part. */
+  selfSummary?: string;
   keyPoints: { title: string; detail: string; isNew: boolean; evidenceIds: string[] }[];
   newTopics: string[];
   nextFocus: string[];
   sentimentLabel: string;
   temperature: number;
   evidenceIds: string[];
+  /** Set when the user corrected this digest by hand. */
+  editedAt?: number;
 }
 
 export interface QAEntry {
@@ -355,6 +369,22 @@ export interface ChatSummaryProgress {
   total: number;
 }
 
+export interface ChatCorrectionRequest {
+  chatId: string;
+  headline: string;
+  summary: string;
+  selfSummary: string;
+  rollingSummary: string;
+  keyPoints: { title: string; detail: string; isNew?: boolean; evidenceIds?: string[] }[];
+  newTopics: string[];
+  nextFocus: string[];
+  facts: { id?: string; text: string; kind?: MemoryFact['kind'] }[];
+  themes: string[];
+  /** Append one new correction note; existing notes can be removed by id. */
+  note?: string;
+  removeNoteIds?: string[];
+}
+
 export interface ChatSummaryResponse {
   digest: ChatDigest | null;
   unchanged: boolean;
@@ -457,6 +487,7 @@ export interface ShiYuAPI {
   offWorkspaceChanged(): void;
   onChatSummaryProgress(callback: (progress: ChatSummaryProgress) => void): void;
   offChatSummaryProgress(): void;
+  applyChatCorrection(req: ChatCorrectionRequest): Promise<Workspace>;
   commitImport(req: ImportCommitRequest): Promise<ImportCommitResult>;
   cancelImport(req: { token: string }): Promise<void>;
   saveSettings(req: {

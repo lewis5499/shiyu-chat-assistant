@@ -19,6 +19,7 @@ import type { DeepSeekConfig } from '../src/main/deepseek';
 import { resolvePeriod } from '../src/shared/periods';
 import { reportDeltaMessages } from '../src/shared/coverage';
 import type { Message, Workspace } from '../src/shared/types';
+import { applyChatCorrection } from '../src/main/corrections';
 
 const NOW = new Date(2026, 11, 23, 10, 20, 0).getTime();
 const DAY = resolvePeriod('day', { anchorDate: '2026-12-23' });
@@ -252,5 +253,49 @@ describe('review regression: strict validation and backup restore', () => {
     const third = make();
     third.init();
     expect(third.getWorkspace().selfName).toBe('备份标记');
+  });
+});
+
+describe('chat corrections: local edit, correction notes and self summary', () => {
+  it('applies user corrections locally and carries them into the next manual AI summary', async () => {
+    const ws: Workspace = {
+      version: 1, demo: false, selfId: 'self', selfName: '我',
+      chats: [{ id: 'c_fix', platform: 'wechat', name: '纠偏测试', kind: 'private', category: 'personal', color: '#3678ee' }],
+      messages: [{ id: 'm_fix_1', chatId: 'c_fix', senderId: 'self', senderName: '我', isSelf: true, timestamp: NOW - 2000, type: 'text', text: '我最近在准备考试。' }],
+      tasks: [], contexts: {}, digests: [], reports: [], questions: [], exports: [], createdAt: NOW, updatedAt: NOW,
+    };
+    generateLocalChatSummaryInWorkspace(ws, 'c_fix', { now: NOW });
+    const messageCountBefore = ws.messages.length;
+    const result = applyChatCorrection(ws, {
+      chatId: 'c_fix',
+      headline: '手工纠正后的标题',
+      summary: '手工纠正后的摘要，也写到了我。',
+      selfSummary: '关于我：最近在准备考试。',
+      rollingSummary: '手工纠正后的上下文摘要。',
+      keyPoints: [{ title: '手动要点', detail: '手动说明' }],
+      newTopics: ['手工话题'],
+      nextFocus: ['下次问她考试'],
+      facts: [{ text: '手工事实：她喜欢猫', kind: 'preference' }],
+      themes: ['手工主题'],
+      note: '第 2 条不是风险，只是开玩笑；我还没有决定去杭州。',
+    }, NOW + 1000);
+    expect(ws.messages).toHaveLength(messageCountBefore);
+    expect(result.digest.editedAt).toBe(NOW + 1000);
+    expect(ws.contexts.c_fix.selfSummary).toContain('最近在准备考试');
+    expect(ws.contexts.c_fix.facts.map((fact) => fact.text)).toEqual(['手工事实：她喜欢猫']);
+    expect(ws.contexts.c_fix.correctionNotes?.[0].text).toContain('不是风险');
+    expect(validateWorkspace(structuredClone(ws))).toBeTruthy();
+
+    ws.messages.push({ id: 'm_fix_2', chatId: 'c_fix', senderId: 'u_other', senderName: '对方', isSelf: false, timestamp: NOW + 2000, type: 'text', text: '明天见。' });
+    const server = await mockServer(() => ({}));
+    await generateDeepSeekChatSummaryInWorkspace(ws, 'c_fix', server.config, { now: NOW + 3000 });
+    const prompt = server.prompts.join('\n');
+    expect(prompt).toContain('用户人工纠偏');
+    expect(prompt).toContain('不是风险');
+    expect(prompt).toContain('已有关于“你”的总结');
+    expect(prompt).toContain('最近在准备考试');
+    expect(prompt).toContain('selfSummary');
+    expect(ws.contexts.c_fix.correctionNotes?.[0].text).toContain('不是风险');
+    expect(ws.contexts.c_fix.selfSummary).toContain('最近在准备考试');
   });
 });

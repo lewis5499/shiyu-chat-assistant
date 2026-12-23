@@ -131,6 +131,10 @@ function validContext(context: any): boolean {
   if (!isRecord(context) || typeof context.chatId !== 'string' || typeof context.rollingSummary !== 'string'
     || !finiteNumber(context.coveredUntil) || !finiteNumber(context.coveredMessageCount)
     || !finiteNumber(context.version) || typeof context.initialComplete !== 'boolean') return false;
+  if (context.selfSummary !== undefined && typeof context.selfSummary !== 'string') return false;
+  if (context.correctionNotes !== undefined && (!Array.isArray(context.correctionNotes)
+    || !context.correctionNotes.every((note: any) => isRecord(note) && typeof note.id === 'string'
+      && typeof note.text === 'string' && finiteNumber(note.createdAt)))) return false;
   if (context.coveredMessageIds !== undefined && !stringArray(context.coveredMessageIds)) return false;
   if (context.updatedAt !== null && !finiteNumber(context.updatedAt)) return false;
   if (!Array.isArray(context.facts) || !context.facts.every((fact: any) => isRecord(fact) && typeof fact.id === 'string'
@@ -145,6 +149,8 @@ function validDigest(digest: any): boolean {
     || typeof digest.headline !== 'string' || typeof digest.summary !== 'string'
     || typeof digest.sentimentLabel !== 'string' || !finiteNumber(digest.temperature)
     || !stringArray(digest.newTopics) || !stringArray(digest.nextFocus) || !stringArray(digest.evidenceIds)) return false;
+  if (digest.selfSummary !== undefined && typeof digest.selfSummary !== 'string') return false;
+  if (digest.editedAt !== undefined && !finiteNumber(digest.editedAt)) return false;
   return Array.isArray(digest.keyPoints) && digest.keyPoints.every((point: any) => isRecord(point) && typeof point.title === 'string'
     && typeof point.detail === 'string' && typeof point.isNew === 'boolean' && stringArray(point.evidenceIds));
 }

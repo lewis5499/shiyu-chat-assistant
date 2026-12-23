@@ -35,7 +35,10 @@ Git 仓库只保存源码、测试、文档和资源；`node_modules/`、`releas
 
 - 每个聊天都有单独的摘要、长期记忆、常聊的话题，以及已经总结到哪里、当前是第几版这些信息。
 - 第一次点击「总结全部历史消息」时，会从头看完这个聊天的所有记录；之后再点「总结新消息」，只处理上次总结之后的内容，之前的摘要和长期记忆会保留下来。
+- 摘要会同时写对方和**你**：AI 总结除正文外还会单独生成「关于你」——你的近况、想法、偏好、计划、情绪，以及你在这段关系或事件中的角色；摘要正文也要求同时覆盖双方，不再只写对方。
 - 聊天记录很长时会**自动分段并逐次喂给 AI**：默认按约 45,000 字符/段（最多 3 段并发）让 DeepSeek Flash 做局部记忆摘要，再合并去重、递归压缩为阶段摘要，最后用你选择的模型（`deepseek-flash` 或 `deepseek-v4-pro`）生成最终摘要、长期记忆和跟进事项；顶部按钮会实时显示「分段阅读 12/34」「合并摘要 2/3」等进度。太长无法可靠引用的单条消息会保留开头与消息 ID。
+- **AI 总结只在你手动点击按钮时调用**：自动同步新消息、启动、切换聊天、保存纠偏都不会调用 API；历史消息不会自动送去分析。纠偏保存后也不会调用 AI。
+- **纠偏**：最新总结卡和右侧「聊天上下文」都有「纠偏」入口。可直接改标题、摘要、关于你、要点、新话题、下次聊、长期记忆、常聊话题和上下文摘要，并可写纠偏备注；保存后显示「已人工纠偏」。纠偏备注会以“用户人工纠偏（优先级最高）”进入下一次手动 AI 总结的 prompt，覆盖之前理解错的说法。
 - 周期总结也会保留上一版的内容，再加入新消息，报告中会写明版本和原始消息来源。
 - DeepSeek 叙事 + 本地计算：AI 负责归纳、解释与预测；消息量、话题占比、趋势估算由本机计算，数字不交给模型改写。
 - **情绪是本地关键词估算，不是 AI 语义判断**：只统计文字消息（排除图片、语音等媒体占位），按内置积极/消极词表命中情况映射成 0–100 的「情绪估算」，并列出积极/中性/消极占比。反话、表情包、上下文会判断不准，只适合看趋势；聊天总结里的 AI 文字会补充定性判断。
@@ -162,7 +165,7 @@ API Key 只在本机保存（优先使用 Electron `safeStorage` 的 Windows 加
 
 ```powershell
 npm install
-npm test          # 41 个自动化测试：周期、上下文、DeepSeek Mock、归档、导入、微信本机解析、空工作区、同步/备份、长聊天分段、稳定性与回归
+npm test          # 42 个自动化测试：周期、上下文、DeepSeek Mock、归档、导入、微信本机解析、空工作区、同步/备份、长聊天分段、纠偏、稳定性与回归
 npm run build     # Vite renderer + esbuild main/preload
 npm run dist      # NSIS 安装包 + 便携版
 npm run dist:mac  # 仅在 macOS 上：Intel + Apple Silicon 通用 DMG 与 ZIP
@@ -170,7 +173,7 @@ npm run dist:mac  # 仅在 macOS 上：Intel + Apple Silicon 通用 DMG 与 ZIP
 
 本次交付已验证：
 
-- TypeScript 严格检查、Vite 生产构建、41 项测试全部通过；
+- TypeScript 严格检查、Vite 生产构建、42 项测试全部通过；
 - Mock DeepSeek 服务端到端测试（总结、问答、回复、单个聊天的增量总结、敏感信息隐藏、已有结果复用）；
 - 归档 ZIP 导出/回导与图片、语音、文件还原；
 - Playwright Electron 界面的 7 个页面、生成总结、修改待办状态、更新聊天总结、回复建议、原始消息弹窗、提问、导出与深色主题；
@@ -186,7 +189,7 @@ npm run dist:mac  # 仅在 macOS 上：Intel + Apple Silicon 通用 DMG 与 ZIP
 - 自动备份：每次 `save()` 同步刷新 `workspace.backup.json`；旧版自动示例和真实备份的迁移不会丢真实记录；
 - 静默安装与安装后版本冒烟、Electron 44 打包产物。
 
-> macOS 构建结果：GitHub Actions 的 `macos-15-intel` runner 已跑通 `npm ci`、41 项测试、Vite 构建、universal 打包和 DMG/ZIP 上传（[macOS 构建 job 158674841375](https://github.com/lewis5499/shiyu-chat-assistant/actions/runs/51359237499/job/158674841375)）。已下载并核对 DMG/ZIP 的 SHA-256，确认 ZIP 内是 `拾语.app` 通用二进制（x64 + arm64）且包含图标与资源；DMG 含 UDIF 尾标识。**未签名、未公证、未在真实 Mac 上人工启动**，首次打开需右键 → 打开。直接读取 Windows 微信本机库和自动同步仅 Windows 4.x 支持；Mac 版请用「选择文件」导入。详见 [docs/MACOS_BUILD.md](docs/MACOS_BUILD.md) 与 [docs/RELEASE_CHECKSUMS-mac.txt](docs/RELEASE_CHECKSUMS-mac.txt)。
+> macOS 构建结果：GitHub Actions 的 `macos-15-intel` runner 已跑通 `npm ci`、42 项测试、Vite 构建、universal 打包和 DMG/ZIP 上传（[macOS 构建 job 158674841375](https://github.com/lewis5499/shiyu-chat-assistant/actions/runs/51359237499/job/158674841375)）。已下载并核对 DMG/ZIP 的 SHA-256，确认 ZIP 内是 `拾语.app` 通用二进制（x64 + arm64）且包含图标与资源；DMG 含 UDIF 尾标识。**未签名、未公证、未在真实 Mac 上人工启动**，首次打开需右键 → 打开。直接读取 Windows 微信本机库和自动同步仅 Windows 4.x 支持；Mac 版请用「选择文件」导入。详见 [docs/MACOS_BUILD.md](docs/MACOS_BUILD.md) 与 [docs/RELEASE_CHECKSUMS-mac.txt](docs/RELEASE_CHECKSUMS-mac.txt)。
 
 详见 [docs/TEST_REPORT.md](docs/TEST_REPORT.md)。
 

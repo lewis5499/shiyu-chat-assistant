@@ -21,6 +21,7 @@ import {
   MessageCircle,
   Mic,
   Paperclip,
+  PencilLine,
   Plus,
   RefreshCw,
   Send,
@@ -63,6 +64,7 @@ import {
 } from '../../shared/periods';
 import { contextDeltaMessages } from '../../shared/coverage';
 import type { ChatDigest, ChatSummaryProgress, Message, ReplyResult } from '../../shared/types';
+import ChatCorrectionModal from '../modals/ChatCorrectionModal';
 
 type ChatTab = 'timeline' | 'memory' | 'insights';
 
@@ -73,6 +75,7 @@ export default function Chats() {
   const [tab, setTab] = useState<ChatTab>('timeline');
   const [busy, setBusy] = useState(false);
   const [summaryProgress, setSummaryProgress] = useState<ChatSummaryProgress | null>(null);
+  const [correctionOpen, setCorrectionOpen] = useState(false);
   const [replyOpen, setReplyOpen] = useState(false);
   const [lightbox, setLightbox] = useState<Message | null>(null);
   const chat = workspace.chats.find((c) => c.id === activeChatId) || workspace.chats[0];
@@ -89,11 +92,13 @@ export default function Chats() {
     if (!context) return messages;
     return contextDeltaMessages(messages, context);
   }, [messages, context]);
+  const latestDigest = digests[0];
 
   useEffect(() => {
     setTab('timeline');
     setReplyOpen(false);
     setLightbox(null);
+    setCorrectionOpen(false);
   }, [chat?.id]);
 
   if (!chat) {
@@ -174,7 +179,7 @@ export default function Chats() {
         </div>
         <div className="page-actions">
           <button className="btn secondary" onClick={() => setReplyOpen(true)}><WandSparkles size={15} /> 回复建议</button>
-          <button className="btn primary" onClick={summarize} disabled={busy || (pending.length === 0 && !!context?.initialComplete)} title="消息较多时会自动分段阅读、逐段压缩并合并，再生成摘要">
+          <button className="btn primary" onClick={summarize} disabled={busy || (pending.length === 0 && !!context?.initialComplete)} title="只有手动点击才会调用 AI 总结；消息多时会自动分段阅读、逐段压缩并合并。自动同步不会自动调用 AI。">
             {busy ? <span className="spinner" /> : pending.length === 0 && context?.initialComplete ? <Check size={15} /> : <Sparkles size={15} />}
             {summaryLabel}
           </button>
@@ -201,7 +206,7 @@ export default function Chats() {
                 onLightbox={setLightbox}
               />
             )}
-            {tab === 'memory' && <ChatMemory key={chat.id} digests={digests} onEvidence={openEvidence} onSummarize={summarize} busy={busy} pending={pending.length} />}
+            {tab === 'memory' && <ChatMemory key={chat.id} digests={digests} onEvidence={openEvidence} onSummarize={summarize} onCorrect={() => setCorrectionOpen(true)} canCorrect={!!latestDigest && !!context} busy={busy} pending={pending.length} />}
             {tab === 'insights' && <ChatInsights messages={messages} chatColor={chat.color} />}
           </div>
           <ChatInspector
@@ -210,6 +215,8 @@ export default function Chats() {
             messages={messages}
             digests={digests}
             onSummarize={summarize}
+            onCorrect={() => setCorrectionOpen(true)}
+            canCorrect={!!latestDigest && !!context}
             busy={busy}
             pending={pending.length}
           />
@@ -231,6 +238,19 @@ export default function Chats() {
         )}
         {lightbox?.text && <p className="lightbox-caption">{lightbox.text}</p>}
       </Modal>
+
+      <ChatCorrectionModal
+        open={correctionOpen && !!context && !!latestDigest}
+        chatId={chat.id}
+        context={context}
+        digest={latestDigest}
+        onClose={() => setCorrectionOpen(false)}
+        onSaved={async () => {
+          setCorrectionOpen(false);
+          await refresh();
+          toast('纠偏已保存，只修改本机内容，没有调用 AI。', 'success');
+        }}
+      />
 
       {replyOpen && <ReplyDrawer chatId={chat.id} chatName={chat.name} onClose={() => setReplyOpen(false)} />}
     </>
@@ -397,12 +417,16 @@ function ChatMemory({
   digests,
   onEvidence,
   onSummarize,
+  onCorrect,
+  canCorrect,
   busy,
   pending,
 }: {
   digests: ChatDigest[];
   onEvidence: (id: string) => void;
   onSummarize: () => void;
+  onCorrect: () => void;
+  canCorrect: boolean;
   busy: boolean;
   pending: number;
 }) {
@@ -410,6 +434,7 @@ function ChatMemory({
   const visibleDigests = digests.slice(0, visibleCount);
   return (
     <div className="memory-feed">
+      <div className="memory-manual-note">AI 总结只在你手动点击按钮时调用；自动同步不会自动分析历史。纠偏只改本机内容，不调用 AI。</div>
       {pending > 0 && (
         <div className="inline-alert info compact">
           <RefreshCw size={14} />
@@ -418,9 +443,9 @@ function ChatMemory({
         </div>
       )}
       {digests.length === 0 && (
-        <div className="card"><EmptyState icon={<BookOpen size={22} />} title="还没有整理过这个聊天" description="第一次总结会从头看完所有历史消息，并整理出摘要、长期记忆和常聊的话题。消息多时会自动分段阅读、逐段压缩合并，再汇总；过程中顶部会显示进度。" action={<button className="btn primary" onClick={onSummarize} disabled={busy}><Sparkles size={15} /> 总结全部历史消息</button>} /></div>
+        <div className="card"><EmptyState icon={<BookOpen size={22} />} title="还没有整理过这个聊天" description="第一次总结会从头看完所有历史消息，并整理出摘要、关于你的总结、长期记忆和常聊的话题。消息多时会自动分段阅读、逐段压缩合并，再汇总；过程中顶部会显示进度。只有你点按钮时才会调用 AI，不会自动分析历史。" action={<button className="btn primary" onClick={onSummarize} disabled={busy}><Sparkles size={15} /> 总结全部历史消息</button>} /></div>
       )}
-      {visibleDigests.map((d) => (
+      {visibleDigests.map((d, digestIndex) => (
         <article className="card digest-card" key={d.id}>
           <div className="digest-head">
             <div className="digest-head-left">
@@ -430,10 +455,24 @@ function ChatMemory({
               </span>
               <EngineBadge engine={d.engine} />
             </div>
-            <span className="digest-time">{formatDateTime(d.createdAt)}</span>
+            <div className="digest-head-right">
+              {d.editedAt && <span className="digest-edited"><PencilLine size={11} /> 已人工纠偏</span>}
+              {digestIndex === 0 && canCorrect && (
+                <button type="button" className="text-btn digest-correct-btn" onClick={onCorrect}>
+                  <PencilLine size={13} /> 纠偏
+                </button>
+              )}
+              <span className="digest-time">{formatDateTime(d.createdAt)}</span>
+            </div>
           </div>
           <h3>{d.headline}</h3>
           <p className="digest-summary">{d.summary}</p>
+          {d.selfSummary && (
+            <div className="digest-self">
+              <span className="mini-caption">关于你</span>
+              <p>{d.selfSummary}</p>
+            </div>
+          )}
           {d.keyPoints.length > 0 && (
             <div className="digest-points">
               {d.keyPoints.map((k, i) => (
@@ -484,6 +523,8 @@ function ChatInspector({
   messages,
   digests,
   onSummarize,
+  onCorrect,
+  canCorrect,
   busy,
   pending,
 }: {
@@ -492,6 +533,8 @@ function ChatInspector({
   messages: Message[];
   digests: ChatDigest[];
   onSummarize: () => void;
+  onCorrect: () => void;
+  canCorrect: boolean;
   busy: boolean;
   pending: number;
 }) {
@@ -499,13 +542,24 @@ function ChatInspector({
   return (
     <aside className="chat-inspector">
       <div className="card inspector-card context-card">
-        <h3>聊天上下文</h3>
+        <div className="inspector-title-row">
+          <h3>聊天上下文</h3>
+          {canCorrect && <button type="button" className="text-btn" onClick={onCorrect}><PencilLine size={13} /> 纠偏</button>}
+        </div>
         <section className="inspector-section">
           <h4>摘要</h4>
           {context?.rollingSummary ? (
             <div className="rolling-summary">{latestRollingSummary(context.rollingSummary)}</div>
           ) : (
             <p className="inspector-empty">总结后会显示在这里</p>
+          )}
+        </section>
+        <section className="inspector-section">
+          <h4>关于你</h4>
+          {context?.selfSummary ? (
+            <div className="rolling-summary self-summary">{context.selfSummary}</div>
+          ) : (
+            <p className="inspector-empty">还没有关于你的总结。手动总结新消息时会补上，或点「纠偏」添加。</p>
           )}
         </section>
         <section className="inspector-section">
@@ -527,6 +581,16 @@ function ChatInspector({
             {context?.themes?.length ? context.themes.slice(-7).map((t) => <span className="soft-tag" key={t}>{t}</span>) : <span className="muted-hint">还没有记录</span>}
           </div>
         </section>
+        {context?.correctionNotes?.length ? (
+          <section className="inspector-section">
+            <h4>人工纠偏 <span>{context.correctionNotes.length}</span></h4>
+            <ul className="correction-note-list compact">
+              {context.correctionNotes.slice(-3).reverse().map((note) => (
+                <li key={note.id}><span>{note.text}</span></li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
       </div>
     </aside>
   );

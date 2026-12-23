@@ -20,6 +20,7 @@ import { pathToFileURL } from 'node:url';
 import type {
   ArchiveOptions,
   AskRequest,
+  ChatCorrectionRequest,
   ChatSummaryRequest,
   ImportCommitRequest,
   QAEntry,
@@ -60,6 +61,7 @@ import {
   mergeWechatUpdatesIntoWorkspace,
   prepareWechatLocalImport,
 } from './wechatLocal';
+import { applyChatCorrection } from './corrections';
 import { formatFullDateTime } from '../shared/periods';
 
 protocol.registerSchemesAsPrivileged([
@@ -298,6 +300,13 @@ function registerIpc(): void {
     }
     if (!result.unchanged) store.save();
     return result;
+  });
+
+  registerWorkspaceHandler('chat:apply-correction', async (req: ChatCorrectionRequest) => {
+    const ws = store.getWorkspace();
+    applyChatCorrection(ws, req, Date.now());
+    store.save();
+    return ws;
   });
 
   registerWorkspaceHandler('ask:send', async (req: AskRequest) => {
