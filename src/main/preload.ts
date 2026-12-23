@@ -1,0 +1,35 @@
+import { contextBridge, ipcRenderer } from 'electron';
+import type { ShiYuAPI } from '../shared/types';
+
+const invoke = <T>(channel: string, ...args: unknown[]): Promise<T> =>
+  ipcRenderer.invoke(channel, ...args) as Promise<T>;
+
+const api: ShiYuAPI = {
+  bootstrap: () => invoke('app:bootstrap'),
+  getWorkspace: () => invoke('workspace:get'),
+  generateSummary: (req) => invoke('summary:generate', req),
+  summarizeChat: (req) => invoke('chat:summarize', req),
+  sendQuestion: (req) => invoke('ask:send', req),
+  suggestReplies: (req) => invoke('reply:suggest', req),
+  updateTask: (req) => invoke('task:update', req),
+  createArchive: (opts) => invoke('archive:create', opts),
+  exportReport: (req) => invoke('report:export', req),
+  exportReportText: (req) => invoke('report:exportText', req),
+  revealPath: (p) => invoke('path:reveal', p),
+  openExternal: (url) => invoke('shell:openExternal', url),
+  pickImportFile: () => invoke('import:pick'),
+  commitImport: (req) => invoke('import:commit', req),
+  cancelImport: (req) => invoke('import:cancel', req),
+  saveSettings: (req) => invoke('settings:save', req),
+  testConnection: () => invoke('settings:test'),
+  resetDemo: () => invoke('workspace:reset-demo'),
+  clearAll: () => invoke('workspace:clear'),
+  exportWorkspaceBackup: () => invoke('workspace:backup'),
+  restoreWorkspaceBackup: () => invoke('workspace:restore-backup'),
+  openDataDir: () => invoke('workspace:open-dir'),
+  mediaUrl: (mediaRef: string) => `shiyu-media://local/${mediaRef.split('/').filter(Boolean).map(encodeURIComponent).join('/')}`,
+  openMedia: (mediaRef: string) => invoke('media:open', mediaRef),
+};
+
+contextBridge.exposeInMainWorld('shiyu', api);
+

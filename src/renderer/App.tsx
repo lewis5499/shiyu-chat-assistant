@@ -1,0 +1,312 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Archive,
+  CalendarRange,
+  CheckCircle2,
+  Info,
+  LayoutDashboard,
+  ListChecks,
+  MessagesSquare,
+  Moon,
+  ScanSearch,
+  Settings as SettingsIcon,
+  ShieldCheck,
+  Sun,
+  X,
+  XCircle,
+} from 'lucide-react';
+import type { BootstrapData, ImportPreview, SettingsPublic, Workspace } from '../shared/types';
+import { AppContext, type AppContextValue, type NavOptions, type Page, type ReportPreset } from './context';
+import { cx } from './components';
+import Sidebar from './layout/Sidebar';
+import ImportModal from './modals/ImportModal';
+import EvidenceModal from './modals/EvidenceModal';
+import Dashboard from './pages/Dashboard';
+import Reports from './pages/Reports';
+import Work from './pages/Work';
+import Chats from './pages/Chats';
+import Ask from './pages/Ask';
+import ExportPage from './pages/Export';
+import Settings from './pages/Settings';
+
+const NAV: { page: Page; label: string; icon: typeof Archive }[] = [
+  { page: 'dashboard', label: '首页', icon: LayoutDashboard },
+  { page: 'reports', label: '总结', icon: CalendarRange },
+  { page: 'work', label: '待办', icon: ListChecks },
+  { page: 'chats', label: '聊天', icon: MessagesSquare },
+  { page: 'ask', label: '提问', icon: ScanSearch },
+  { page: 'export', label: '导出', icon: Archive },
+];
+
+const PAGE_LABEL: Record<Page, string> = {
+  dashboard: '今天',
+  reports: '周期总结',
+  work: '工作进展',
+  chats: '聊天记录',
+  ask: '向聊天提问',
+  export: '导出与导入',
+  settings: '设置',
+};
+
+interface ToastItem {
+  id: number;
+  kind: 'success' | 'error' | 'info';
+  message: string;
+}
+
+function initialTheme(): 'light' | 'dark' {
+  try {
+    const saved = localStorage.getItem('shiyu:theme');
+    if (saved === 'dark' || saved === 'light') return saved;
+  } catch { /* ignore */ }
+  return 'light';
+}
+
+export default function App() {
+  const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [settings, setSettings] = useState<SettingsPublic | null>(null);
+  const [boot, setBoot] = useState<BootstrapData | null>(null);
+  const [page, setPage] = useState<Page>('dashboard');
+  const [activeChatId, setActiveChatId] = useState('');
+  const [focusMessageId, setFocusMessageId] = useState<string | null>(null);
+  const [reportPreset, setReportPreset] = useState<ReportPreset | null>(null);
+  const [askPrompt, setAskPrompt] = useState('');
+  const [theme, setThemeState] = useState<'light' | 'dark'>(initialTheme);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [evidenceId, setEvidenceId] = useState<string | null>(null);
+  const [importPreview, setImportPreview] = useState<ImportPreview | null>(null);
+  const [fatal, setFatal] = useState('');
+  const [loading, setLoading] = useState(true);
+  const mainScrollRef = useRef<HTMLDivElement | null>(null);
+  const toastSeq = useRef(0);
+  const toastTimers = useRef<number[]>([]);
+
+  const toast = useCallback((message: string, kind: 'success' | 'error' | 'info' = 'info') => {
+    const id = ++toastSeq.current;
+    setToasts((items) => [...items.slice(-3), { id, kind, message }]);
+    const timer = window.setTimeout(() => {
+      setToasts((items) => items.filter((t) => t.id !== id));
+      toastTimers.current = toastTimers.current.filter((item) => item !== timer);
+    }, kind === 'error' ? 7000 : 4200);
+    toastTimers.current.push(timer);
+  }, []);
+
+  useEffect(() => () => { toastTimers.current.forEach((t) => window.clearTimeout(t)); }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem('shiyu:theme', theme); } catch { /* ignore */ }
+  }, [theme]);
+
+  const loadBootstrap = useCallback(async () => {
+    try {
+      setFatal('');
+      const data = await window.shiyu.bootstrap();
+      setBoot(data);
+      setWorkspace(data.workspace);
+      setSettings(data.settings);
+      setActiveChatId((prev) => prev && data.workspace.chats.some((c) => c.id === prev) ? prev : data.workspace.chats[0]?.id || '');
+    } catch (error) {
+      setFatal((error as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadBootstrap();
+  }, [loadBootstrap]);
+
+  const refresh = useCallback(async (): Promise<Workspace> => {
+    const ws = await window.shiyu.getWorkspace();
+    setWorkspace(ws);
+    setActiveChatId((prev) => prev && ws.chats.some((c) => c.id === prev) ? prev : ws.chats[0]?.id || '');
+    return ws;
+  }, []);
+
+  const refreshSettings = useCallback(async (): Promise<void> => {
+    const data = await window.shiyu.bootstrap();
+    setBoot(data);
+    setSettings(data.settings);
+  }, []);
+
+  const navigate = useCallback((next: Page, options: NavOptions = {}) => {
+    if (options.chatId) {
+      setActiveChatId(options.chatId);
+      setFocusMessageId(options.focusMessageId ?? null);
+    } else if (next === 'chats' && options.chatId === undefined) {
+      setFocusMessageId(null);
+    }
+    if (options.reportPreset) setReportPreset({ ...options.reportPreset, nonce: Date.now() });
+    if (options.askPrompt !== undefined) setAskPrompt(options.askPrompt);
+    setPage(next);
+  }, []);
+
+  useEffect(() => {
+    mainScrollRef.current?.scrollTo({ top: 0 });
+  }, [page, activeChatId, reportPreset?.nonce]);
+
+  const openImport = useCallback(async () => {
+    try {
+      const res = await window.shiyu.pickImportFile();
+      if (!res.canceled && res.preview) {
+        if (res.preview.messageCount === 0) {
+          const warning = res.preview.warnings[0] || '没有从文件中读取到消息。请检查导出格式后重试。';
+          toast(warning, 'error');
+          await window.shiyu.cancelImport({ token: res.preview.token });
+          return;
+        }
+        setImportPreview(res.preview);
+      }
+    } catch (error) {
+      const message = (error as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, '');
+      toast(`导入没有成功：${message}`, 'error');
+    }
+  }, [toast]);
+
+  const ctxValue: AppContextValue | null = useMemo(() => {
+    if (!workspace || !settings || !boot) return null;
+    return {
+      workspace,
+      settings,
+      dataDir: boot.dataDir,
+      version: boot.version,
+      hasSafeStorage: boot.hasSafeStorage,
+      currentPage: page,
+      activeChatId,
+      focusMessageId,
+      reportPreset,
+      askPrompt,
+      refresh,
+      refreshSettings,
+      navigate,
+      setActiveChatId,
+      setReportPreset,
+      toast,
+      openEvidence: setEvidenceId,
+      openImport,
+      theme,
+      setTheme: setThemeState,
+    };
+  }, [workspace, settings, boot, page, activeChatId, focusMessageId, reportPreset, askPrompt, refresh, refreshSettings, navigate, toast, openImport, theme]);
+
+  if (loading) {
+    return (
+      <div className="splash-screen">
+        <div className="splash-mark"><span>拾</span></div>
+        <h1>拾语</h1>
+        <p>正在打开拾语…</p>
+        <span className="spinner large" />
+      </div>
+    );
+  }
+  if (fatal || !ctxValue) {
+    return (
+      <div className="splash-screen error-screen">
+        <div className="splash-mark error"><AlertTriangle size={28} /></div>
+        <h1>工作台没有成功打开</h1>
+        <p>{fatal || '程序没有成功启动，请重新打开。'}</p>
+        <button className="btn primary" onClick={() => { setLoading(true); void loadBootstrap(); }}>重新加载</button>
+      </div>
+    );
+  }
+
+  const { workspace: ws } = ctxValue;
+  const currentChat = ws.chats.find((c) => c.id === activeChatId);
+  const contextTitle = page === 'chats' && currentChat ? `会话 / ${currentChat.name}` : PAGE_LABEL[page];
+
+  return (
+    <AppContext.Provider value={ctxValue}>
+      <div className="app-frame">
+        <header className="titlebar">
+          <div className="brand">
+            <span className="brand-mark"><span>拾</span></span>
+            <span className="brand-name">拾语</span>
+            <span className="brand-sub">ShiYu</span>
+          </div>
+          <div className="titlebar-actions">
+            <span className="local-status"><span className="status-dot" /> 数据保存在本机</span>
+            <button
+              type="button"
+              className="titlebar-icon-btn"
+              title={theme === 'light' ? '切换到深色界面' : '切换到浅色界面'}
+              onClick={() => setThemeState((t) => (t === 'light' ? 'dark' : 'light'))}
+            >
+              {theme === 'light' ? <Moon size={15} /> : <Sun size={15} />}
+            </button>
+          </div>
+        </header>
+
+        <div className="app-body">
+          <nav className="rail" aria-label="主导航">
+            <div className="rail-top">
+              {NAV.map((item) => {
+                const Icon = item.icon;
+                const active = page === item.page;
+                return (
+                  <button
+                    type="button"
+                    key={item.page}
+                    className={cx('rail-btn', active && 'active')}
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => navigate(item.page as Page)}
+                  >
+                    <Icon size={20} strokeWidth={1.9} />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="rail-bottom">
+              <button
+                type="button"
+                className={cx('rail-btn', page === 'settings' && 'active')}
+                aria-current={page === 'settings' ? 'page' : undefined}
+                onClick={() => navigate('settings')}
+              >
+                <SettingsIcon size={20} strokeWidth={1.9} />
+                <span>设置</span>
+              </button>
+            </div>
+          </nav>
+
+          <Sidebar />
+
+          <main className="workspace">
+            <div className="main-scroll" ref={mainScrollRef}>
+              {page === 'dashboard' && <Dashboard />}
+              {page === 'reports' && <Reports />}
+              {page === 'work' && <Work />}
+              {page === 'chats' && <Chats />}
+              {page === 'ask' && <Ask />}
+              {page === 'export' && <ExportPage />}
+              {page === 'settings' && <Settings />}
+            </div>
+          </main>
+        </div>
+      </div>
+
+      <EvidenceModal messageId={evidenceId} onClose={() => setEvidenceId(null)} />
+      <ImportModal
+        preview={importPreview}
+        onClose={() => setImportPreview(null)}
+        onImported={(chatId) => {
+          setImportPreview(null);
+          if (chatId) navigate('chats', { chatId });
+          else navigate('dashboard');
+        }}
+      />
+
+      <div className="toast-host" aria-live="polite">
+        {toasts.map((t) => (
+          <div key={t.id} className={cx('toast', `toast-${t.kind}`)}>
+            {t.kind === 'success' ? <CheckCircle2 size={15} /> : t.kind === 'error' ? <XCircle size={15} /> : <Info size={15} />}
+            <span>{t.message}</span>
+            <button type="button" onClick={() => setToasts((items) => items.filter((x) => x.id !== t.id))} aria-label="关闭提示"><X size={13} /></button>
+          </div>
+        ))}
+      </div>
+    </AppContext.Provider>
+  );
+}

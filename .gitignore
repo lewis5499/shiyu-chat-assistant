@@ -1,0 +1,31 @@
+# Dependencies and generated application artifacts
+node_modules/
+dist/
+dist-electron/
+release/
+artifacts/
+deliverables/
+
+# Local runtime data, test data and caches
+.test-data/
+.cache/
+data/
+profile/
+*.log
+*.tmp
+*.tsbuildinfo
+workspace.json
+workspace.backup.json
+workspace.json.broken-*
+settings.json
+media.importing-*
+media.previous-*
+
+# Editors and operating system files
+.vs/
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini

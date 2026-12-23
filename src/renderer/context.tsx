@@ -1,0 +1,51 @@
+import { createContext, useContext } from 'react';
+import type { PeriodType, SettingsPublic, Workspace } from '../shared/types';
+
+export type Page = 'dashboard' | 'reports' | 'work' | 'chats' | 'ask' | 'export' | 'settings';
+
+export interface ReportPreset {
+  periodType: PeriodType;
+  anchorDate?: string;
+  customStart?: string;
+  customEnd?: string;
+  scopeKey?: string;
+  nonce?: number;
+}
+
+export interface NavOptions {
+  chatId?: string;
+  focusMessageId?: string;
+  reportPreset?: ReportPreset;
+  askPrompt?: string;
+}
+
+export interface AppContextValue {
+  workspace: Workspace;
+  settings: SettingsPublic;
+  dataDir: string;
+  version: string;
+  hasSafeStorage: boolean;
+  currentPage: Page;
+  activeChatId: string;
+  focusMessageId: string | null;
+  reportPreset: ReportPreset | null;
+  askPrompt: string;
+  refresh: () => Promise<Workspace>;
+  refreshSettings: () => Promise<void>;
+  navigate: (page: Page, options?: NavOptions) => void;
+  setActiveChatId: (id: string) => void;
+  setReportPreset: (preset: ReportPreset | null) => void;
+  toast: (message: string, kind?: 'success' | 'error' | 'info') => void;
+  openEvidence: (messageId: string) => void;
+  openImport: () => void;
+  theme: 'light' | 'dark';
+  setTheme: (theme: 'light' | 'dark') => void;
+}
+
+export const AppContext = createContext<AppContextValue | null>(null);
+
+export function useApp(): AppContextValue {
+  const value = useContext(AppContext);
+  if (!value) throw new Error('AppContext is not ready');
+  return value;
+}
