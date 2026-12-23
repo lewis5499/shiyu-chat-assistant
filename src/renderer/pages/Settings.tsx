@@ -7,6 +7,7 @@ import {
   ChevronRight,
   CircleHelp,
   Copy,
+  Cpu,
   Database,
   ExternalLink,
   Eye,
@@ -44,6 +45,11 @@ export default function Settings() {
   const { workspace, settings, refresh, refreshSettings, toast, dataDir, hasSafeStorage, version, navigate, openImport } = app;
   const [baseUrl, setBaseUrl] = useState(settings.baseUrl);
   const [model, setModel] = useState(settings.model);
+  const [provider, setProvider] = useState<'deepseek' | 'ollama'>(settings.provider);
+  const [ollamaBaseUrl, setOllamaBaseUrl] = useState(settings.ollamaBaseUrl);
+  const [ollamaModel, setOllamaModel] = useState(settings.ollamaModel);
+  const [ollamaModels, setOllamaModels] = useState<string[]>([]);
+  const [loadingModels, setLoadingModels] = useState(false);
   const [apiKey, setApiKey] = useState('');
   const [showKey, setShowKey] = useState(false);
   const [mask, setMask] = useState(settings.maskBeforeSend);
@@ -57,10 +63,15 @@ export default function Settings() {
   useEffect(() => {
     setBaseUrl(settings.baseUrl);
     setModel(settings.model);
+    setProvider(settings.provider);
+    setOllamaBaseUrl(settings.ollamaBaseUrl);
+    setOllamaModel(settings.ollamaModel);
     setMask(settings.maskBeforeSend);
-  }, [settings.baseUrl, settings.model, settings.maskBeforeSend]);
+  }, [settings.baseUrl, settings.model, settings.provider, settings.ollamaBaseUrl, settings.ollamaModel, settings.maskBeforeSend]);
 
-  const dirty = baseUrl !== settings.baseUrl || model !== settings.model || mask !== settings.maskBeforeSend || !!apiKey.trim();
+  const dirty = provider !== settings.provider || baseUrl !== settings.baseUrl || model !== settings.model
+    || ollamaBaseUrl !== settings.ollamaBaseUrl || ollamaModel !== settings.ollamaModel
+    || mask !== settings.maskBeforeSend || !!apiKey.trim();
   const workspaceSize = JSON.stringify(workspace).length;
 
   async function saveAndMaybeTest(test: boolean) {
@@ -70,15 +81,18 @@ export default function Settings() {
     setTestResult(null);
     try {
       const saved = await window.shiyu.saveSettings({
+        provider,
         baseUrl: baseUrl.trim(),
         model: model.trim(),
+        ollamaBaseUrl: ollamaBaseUrl.trim(),
+        ollamaModel: ollamaModel.trim(),
         maskBeforeSend: mask,
         apiKey: apiKey.trim() || undefined,
       });
       await refreshSettings();
       setApiKey('');
       setSavedHint('设置已保存在这台电脑上。');
-      toast('DeepSeek 设置已保存。', 'success');
+      toast(provider === 'ollama' ? '本机 Ollama 设置已保存。' : 'DeepSeek 设置已保存。', 'success');
       if (test) {
         const res = await window.shiyu.testConnection();
         setTestResult({ ok: res.ok, message: res.message });
@@ -95,7 +109,7 @@ export default function Settings() {
 
   async function testOnly() {
     if (busy) return;
-    if (!settings.hasKey && !apiKey.trim()) {
+    if (provider === 'deepseek' && !settings.hasKey && !apiKey.trim()) {
       setTestResult({ ok: false, message: '请先粘贴 DeepSeek API Key 并保存。' });
       return;
     }
@@ -129,7 +143,7 @@ export default function Settings() {
     if (busy) return;
     setBusy('clear');
     try {
-      await window.shiyu.saveSettings({ baseUrl: settings.baseUrl, model: settings.model, maskBeforeSend: mask, clearKey: true });
+      await window.shiyu.saveSettings({ provider, baseUrl: settings.baseUrl, model: settings.model, ollamaBaseUrl: settings.ollamaBaseUrl, ollamaModel: settings.ollamaModel, maskBeforeSend: mask, clearKey: true });
       await refreshSettings();
       setTestResult(null);
       setSavedHint('API Key 已移除，之后会使用本地分析。');
@@ -138,6 +152,27 @@ export default function Settings() {
       toast(`移除没有成功：${(error as Error).message}`, 'error');
     } finally {
       setBusy(null);
+    }
+  }
+
+  async function loadOllamaModels() {
+    if (loadingModels) return;
+    setLoadingModels(true);
+    try {
+      const res = await window.shiyu.listOllamaModels(ollamaBaseUrl.trim() || undefined);
+      setOllamaModels(res.models);
+      if (res.ok) {
+        toast(res.message, res.models.length ? 'success' : 'info');
+        if (res.models.length && !res.models.some((name) => name === ollamaModel || name.replace(/:latest$/, '') === ollamaModel.replace(/:latest$/, ''))) {
+          setOllamaModel(res.models[0]);
+        }
+      } else {
+        toast(res.message, 'error');
+      }
+    } catch (error) {
+      toast(`读取本机模型失败：${(error as Error).message}`, 'error');
+    } finally {
+      setLoadingModels(false);
     }
   }
 
@@ -169,13 +204,25 @@ export default function Settings() {
               <div className="settings-card-head">
                 <div className="settings-title">
                   <span className="settings-icon blue"><Sparkles size={18} /></span>
-                  <div><h2>DeepSeek 设置</h2></div>
+                  <div><h2>AI 模型设置</h2></div>
                 </div>
-                <span className={cx('engine-badge', settings.hasKey ? 'engine-ai' : 'engine-local')}>
-                  {settings.hasKey ? <Sparkles size={11} /> : <span className="engine-dot" />}
-                  {settings.hasKey ? '已配置 DeepSeek' : '尚未配置 DeepSeek'}
+                <span className={cx('engine-badge', settings.aiReady ? 'engine-ai' : 'engine-local')}>
+                  {settings.aiReady ? <Sparkles size={11} /> : <span className="engine-dot" />}
+                  {settings.provider === 'ollama' ? '本机 Ollama' : settings.hasKey ? '已配置 DeepSeek' : '尚未配置 DeepSeek'}
                 </span>
               </div>
+              <div className="provider-tabs" role="tablist" aria-label="AI 模型来源">
+                <button type="button" role="tab" aria-selected={provider === 'deepseek'} className={cx('provider-tab', provider === 'deepseek' && 'active')} onClick={() => setProvider('deepseek')}>
+                  <Sparkles size={15} />
+                  <span><strong>DeepSeek API</strong><small>云端、稳定，按 token 计费</small></span>
+                </button>
+                <button type="button" role="tab" aria-selected={provider === 'ollama'} className={cx('provider-tab', provider === 'ollama' && 'active')} onClick={() => setProvider('ollama')}>
+                  <Cpu size={15} />
+                  <span><strong>本机 Ollama</strong><small>本地小模型，数据不出本机</small></span>
+                </button>
+              </div>
+
+              {provider === 'deepseek' ? (
               <div className="settings-form-grid">
                 <label className="field span-2">
                   <span>DeepSeek API Key</span>
@@ -213,6 +260,38 @@ export default function Settings() {
                   <small className="field-help">deepseek-flash：快速整理；deepseek-v4-pro：开启思考，适合复杂分析。旧版 chat / reasoner 会自动迁移到这两项。</small>
                 </div>
               </div>
+              ) : (
+              <div className="settings-form-grid ollama-form">
+                <label className="field span-2">
+                  <span>Ollama 地址</span>
+                  <input value={ollamaBaseUrl} onChange={(e) => setOllamaBaseUrl(e.target.value)} placeholder="http://127.0.0.1:11434" spellCheck={false} />
+                  <small className="field-help">默认 http://127.0.0.1:11434。Windows 和 macOS 都支持；只需本机 Ollama 正在运行，不需要 API Key，也不会把聊天发送到云端。</small>
+                </label>
+                <div className="field span-2">
+                  <span>Ollama 模型</span>
+                  <div className="ollama-model-row">
+                    <ComboInput
+                      value={ollamaModel}
+                      options={ollamaModels.length ? ollamaModels : ['qwen3:8b', 'deepseek-r1:32b', 'llama3.1:8b', 'gemma3:4b']}
+                      onChange={setOllamaModel}
+                      ariaLabel="Ollama 模型"
+                      placeholder="qwen3:8b"
+                    />
+                    <button type="button" className="btn secondary small" onClick={loadOllamaModels} disabled={loadingModels || !!busy}>
+                      {loadingModels ? <span className="spinner" /> : <RefreshCw size={13} />} 读取本机模型
+                    </button>
+                  </div>
+                  {ollamaModels.length > 0 && (
+                    <div className="ollama-model-chips">
+                      {ollamaModels.map((name) => (
+                        <button type="button" key={name} className={cx('tone-chip', ollamaModel === name && 'active')} onClick={() => setOllamaModel(name)}>{name}</button>
+                      ))}
+                    </div>
+                  )}
+                  <small className="field-help">推荐 qwen3:8b（约 5.2 GB）：结构化整理和日常回复够用，CPU 也能跑。先在终端执行 ollama pull qwen3:8b；本地生成会比 DeepSeek 慢，长聊天会自动降低分段大小并串行处理。</small>
+                </div>
+              </div>
+              )}
 
               <div className="settings-toggle-row">
                 <div>
@@ -240,22 +319,27 @@ export default function Settings() {
               )}
               <div className="settings-card-foot">
                 <div className="settings-foot-left">
-                  <button className="link-btn" onClick={() => window.shiyu.openExternal('https://platform.deepseek.com/api_keys')}>
-                    获取 DeepSeek API Key <ExternalLink size={12} />
-                  </button>
-                  {settings.hasKey && (
+                  {provider === 'deepseek' && (
+                    <button className="link-btn" onClick={() => window.shiyu.openExternal('https://platform.deepseek.com/api_keys')}>
+                      获取 DeepSeek API Key <ExternalLink size={12} />
+                    </button>
+                  )}
+                  {provider === 'deepseek' && settings.hasKey && (
                     <button className="link-btn danger" onClick={clearKey} disabled={busy === 'clear'}>
                       移除已保存的 API Key
                     </button>
                   )}
+                  {provider === 'ollama' && (
+                    <span className="settings-foot-note">无需 API Key；模型在本机运行</span>
+                  )}
                 </div>
                 <div className="settings-foot-actions">
-                  <button className="btn secondary" onClick={testOnly} disabled={!!busy || (!settings.hasKey && !apiKey.trim())}>
+                  <button className="btn secondary" onClick={testOnly} disabled={!!busy || (provider === 'deepseek' && !settings.hasKey && !apiKey.trim())}>
                     {busy === 'test' ? <span className="spinner" /> : <Server size={14} />} 测试连接
                   </button>
                   <button className="btn primary" onClick={() => saveAndMaybeTest(true)} disabled={!!busy}>
                     {busy === 'save' || busy === 'test' ? <span className="spinner" /> : <Check size={15} />}
-                    {dirty || !settings.hasKey ? '保存并测试连接' : '重新保存并测试连接'}
+                    {dirty || (provider === 'deepseek' ? !settings.hasKey : settings.provider !== 'ollama') ? '保存并测试连接' : '重新保存并测试连接'}
                   </button>
                 </div>
               </div>
@@ -265,7 +349,8 @@ export default function Settings() {
               <summary>数据会发送到哪里？</summary>
               <div className="details-body">
                 <p><strong>在这台电脑上：</strong>导入、统计、查找和导出都在本机完成。</p>
-                <p><strong>DeepSeek：</strong>只有你主动生成总结、提问或生成回复时，才会把所选范围内的文字发送给 DeepSeek。图片、语音、视频、文件和 API Key 都不会发送。</p>
+                <p><strong>DeepSeek：</strong>只有你主动生成总结、提问、纠偏、生成导图/画像或回复时，才会把所选范围内的文字发送给 DeepSeek。图片、语音、视频、文件和 API Key 都不会发送。</p>
+                <p><strong>本机 Ollama：</strong>选择「本机 Ollama」后，这些请求只发送到你填写的本机地址（默认 127.0.0.1:11434），不经过拾语的服务器；首次调用会加载模型，可能较慢。若把地址改成局域网/远程主机，请自行确认对方可信。</p>
                 <p><strong>请注意：</strong>AI 可能会说错，请以原始聊天记录为准。请只处理你本人或已获授权的聊天记录。</p>
               </div>
             </details>
@@ -311,7 +396,7 @@ export default function Settings() {
               <div className="settings-button-stack">
                 <button className="btn secondary wide small" onClick={() => setConfirm({
                 title: '要导入示例数据吗？',
-                body: '会用虚构的「星云 2.0」示例数据替换当前所有内容，包括聊天记录、总结和聊天上下文。DeepSeek 设置不会改变。建议先备份当前数据。',
+        body: '会用虚构的「星云 2.0」示例数据替换当前所有内容，包括聊天记录、总结和聊天上下文。AI 模型设置不会改变。建议先备份当前数据。',
                 confirmLabel: '导入示例数据',
                   action: async () => {
                     await window.shiyu.resetDemo();
@@ -323,7 +408,7 @@ export default function Settings() {
               })}><RotateCcw size={14} /> 导入示例数据</button>
                 <button className="btn secondary wide small danger-text" onClick={() => setConfirm({
                   title: '要清空全部聊天数据吗？',
-                  body: '会永久删除这台电脑上的聊天记录、图片、语音、总结、聊天上下文、待办事项和提问记录。DeepSeek 设置会保留。此操作不能撤销，请确认已经备份重要数据。',
+        body: '会永久删除这台电脑上的聊天记录、图片、语音、总结、聊天上下文、待办事项和提问记录。AI 模型设置会保留。此操作不能撤销，请确认已经备份重要数据。',
                   confirmLabel: '清空全部聊天数据',
                   danger: true,
                   action: async () => {

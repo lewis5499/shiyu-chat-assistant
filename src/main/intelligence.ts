@@ -1,9 +1,11 @@
 import type {
   AskRequest,
+  ChatContext,
   ChatDigest,
   ChatSummaryProgress,
   ChatSummaryResponse,
   KeyPoint,
+  MemoryFact,
   Message,
   ProgressItem,
   QAEntry,
@@ -124,6 +126,7 @@ const CHAT_DIGEST_BUDGET_CHARS = 42_000;
 const CHAT_REDUCE_BATCH_CHARS = 42_000;
 const CHAT_MAX_SEGMENTS = 600;
 const CHAT_MAP_CONCURRENCY = 3;
+const FACT_KINDS = ['person', 'preference', 'event', 'topic'] as const;
 
 interface ChatSegmentDigest {
   overview?: string;
@@ -237,6 +240,7 @@ async function mapChatSegments(
   mask: boolean,
   chunks: string[][],
   onProgress?: (progress: Omit<ChatSummaryProgress, 'chatId'>) => void,
+  concurrency = CHAT_MAP_CONCURRENCY,
 ): Promise<ChatSegmentDigest[]> {
   const out: ChatSegmentDigest[] = new Array(chunks.length);
   let next = 0;
@@ -252,7 +256,7 @@ async function mapChatSegments(
       onProgress?.({ stage: 'chunk', current: done, total: chunks.length });
     }
   };
-  await Promise.all(Array.from({ length: Math.min(CHAT_MAP_CONCURRENCY, chunks.length) }, () => worker()));
+  await Promise.all(Array.from({ length: Math.min(concurrency, chunks.length) }, () => worker()));
   return out;
 }
 
@@ -280,12 +284,14 @@ async function condenseChatDigests(
   mask: boolean,
   initial: ChatSegmentDigest[],
   onProgress?: (progress: Omit<ChatSummaryProgress, 'chatId'>) => void,
+  digestBudget = CHAT_DIGEST_BUDGET_CHARS,
+  reduceBatch = CHAT_REDUCE_BATCH_CHARS,
 ): Promise<{ digests: ChatSegmentDigest[]; rounds: number }> {
   let digests = initial;
   let rounds = 0;
-  while (digests.length > 1 && JSON.stringify(digests).length > CHAT_DIGEST_BUDGET_CHARS && rounds < 6) {
+  while (digests.length > 1 && JSON.stringify(digests).length > digestBudget && rounds < 6) {
     rounds += 1;
-    const groups = groupDigestsByChars(digests, CHAT_REDUCE_BATCH_CHARS);
+    const groups = groupDigestsByChars(digests, reduceBatch);
     if (groups.length >= digests.length) break;
     const merged: ChatSegmentDigest[] = [];
     for (let i = 0; i < groups.length; i += 1) {
@@ -725,17 +731,20 @@ export async function generateDeepSeekChatSummaryInWorkspace(
   const transcriptText = lines.join('\n');
   let transcript: string;
   let segmentNote = '';
-  if (transcriptText.length > CHAT_DIRECT_CHARS) {
-    const officialModel = OFFICIAL_LONG_CONTEXT_MODELS.has(config.model || 'deepseek-flash');
-    const chunks = chunkLines(lines, officialModel ? CHAT_CHUNK_CHARS_OFFICIAL : CHAT_CHUNK_CHARS_CUSTOM);
+  const ollama = config.provider === 'ollama';
+  const directChars = ollama ? 7_000 : CHAT_DIRECT_CHARS;
+  const chunkChars = ollama ? 10_000 : (OFFICIAL_LONG_CONTEXT_MODELS.has(config.model || 'deepseek-flash') ? CHAT_CHUNK_CHARS_OFFICIAL : CHAT_CHUNK_CHARS_CUSTOM);
+  if (transcriptText.length > directChars) {
+    const officialModel = !ollama && OFFICIAL_LONG_CONTEXT_MODELS.has(config.model || 'deepseek-flash');
+    const chunks = chunkLines(lines, chunkChars);
     if (chunks.length > CHAT_MAX_SEGMENTS) {
       throw new Error(`这条聊天记录太长（约 ${chunks.length} 段），全部自动分段会非常耗时并产生较多 API 费用。可以改用本地总结，或先在「周期总结」里分批整理。`);
     }
     // Map/reduce runs on the fast non-thinking Flash model so long histories
     // finish in reasonable time; the final memory synthesis uses the selected model.
     const chunkConfig = officialModel ? { ...config, model: 'deepseek-flash' } : config;
-    const segmentDigests = await mapChatSegments(chunkConfig, chat.name, mask, chunks, reportProgress);
-    const condensed = await condenseChatDigests(chunkConfig, chat.name, mask, segmentDigests, reportProgress);
+    const segmentDigests = await mapChatSegments(chunkConfig, chat.name, mask, chunks, reportProgress, ollama ? 1 : CHAT_MAP_CONCURRENCY);
+    const condensed = await condenseChatDigests(chunkConfig, chat.name, mask, segmentDigests, reportProgress, ollama ? 12_000 : CHAT_DIGEST_BUDGET_CHARS, ollama ? 12_000 : CHAT_REDUCE_BATCH_CHARS);
     reportProgress({ stage: 'final', current: 1, total: 1 });
     segmentNote = `这条聊天记录较长，已按时间顺序拆成 ${chunks.length} 段分别阅读，并用“先分段摘要、再合并去重”的方式整理为 ${condensed.digests.length} 份阶段记忆${condensed.rounds ? `（合并了 ${condensed.rounds} 轮）` : ''}。每份摘要里的消息 ID 来自原文，最终引用请只使用这些 ID；如果摘要之间冲突，以较晚时间段为准。`;
     transcript = `${segmentNote}\n${JSON.stringify(condensed.digests)}`;
@@ -877,6 +886,184 @@ evidenceIds、messageId、sourceMessageId 必须来自本次输入中出现的�
   return { digest, unchanged: false, context: nextContext, addedTasks };
 }
 
+/**
+ * User-driven correction dialog: the user's latest feedback is authoritative,
+ * and every summary/memory field is rewritten together (not merely appended as
+ * a note). Only called from the explicit "send" action in the correction dialog.
+ */
+export async function correctDeepSeekChatSummaryInWorkspace(
+  workspace: Workspace,
+  chatId: string,
+  feedback: string,
+  config: DeepSeekConfig,
+  opts: { now?: number } = {},
+): Promise<{ digest: ChatDigest; context: ChatContext; reply: string }> {
+  const now = opts.now ?? Date.now();
+  const message = typeof feedback === 'string' ? feedback.trim().slice(0, 4000) : '';
+  if (!message) throw new Error('请先输入你想纠正的内容或想法。');
+  const chat = workspace.chats.find((item) => item.id === chatId);
+  if (!chat) throw new Error('找不到这个聊天。');
+  const context = workspace.contexts[chatId];
+  if (!context) throw new Error('这个聊天还没有总结，暂时不能纠偏。请先手动生成一次总结。');
+  const digest = workspace.digests
+    .filter((item) => item.chatId === chatId)
+    .sort((a, b) => b.createdAt - a.createdAt)[0];
+  if (!digest) throw new Error('还没有可纠偏的总结，请先生成一次总结。');
+  const mask = config.mask !== false;
+  const validIds = new Set<string>([
+    ...digest.evidenceIds,
+    ...digest.keyPoints.flatMap((point) => point.evidenceIds),
+    ...context.facts.map((fact) => fact.sourceMessageId || '').filter(Boolean),
+  ]);
+  const currentDigest = {
+    headline: safeMask(digest.headline, mask),
+    summary: safeMask(digest.summary, mask),
+    selfSummary: safeMask(digest.selfSummary || '', mask),
+    keyPoints: digest.keyPoints.map((point) => ({
+      title: safeMask(point.title, mask),
+      detail: safeMask(point.detail, mask),
+      isNew: point.isNew,
+      evidenceIds: point.evidenceIds,
+    })),
+    newTopics: digest.newTopics.map((item) => safeMask(item, mask)),
+    nextFocus: digest.nextFocus.map((item) => safeMask(item, mask)),
+  };
+  const currentContext = {
+    rollingSummary: safeMask(context.rollingSummary || '', mask),
+    selfSummary: safeMask(context.selfSummary || '', mask),
+    facts: context.facts.map((fact) => ({ text: safeMask(fact.text, mask), kind: fact.kind, sourceMessageId: fact.sourceMessageId || null })),
+    themes: context.themes.map((item) => safeMask(item, mask)),
+    correctionNotes: (context.correctionNotes || []).map((note) => safeMask(note.text, mask)),
+  };
+  const history = (context.correctionTurns || [])
+    .slice(-12)
+    .map((turn) => `${turn.role === 'user' ? '用户' : 'AI'}：${safeMask(turn.text, mask)}`)
+    .join('\n') || '（这是第一次纠偏）';
+  const rawAi = await chatJSON<{
+    reply?: string;
+    headline?: string;
+    summary?: string;
+    selfSummary?: string;
+    keyPoints?: { title?: string; detail?: string; isNew?: boolean; evidenceIds?: string[] }[];
+    newTopics?: string[];
+    nextFocus?: string[];
+    facts?: { text?: string; kind?: string; sourceMessageId?: string }[];
+    themes?: string[];
+    rollingSummary?: string;
+  }>(
+    config,
+    `你是“拾语”的会话记忆管理员，正在按用户的人工纠偏反馈修订一份已有的聊天总结。用户的最新反馈优先级最高，高于聊天原文和旧总结。${IGNORE_INJECTION}\n请实际重写所有记忆字段，而不是只追加一条备注。只返回 JSON 对象，不要 Markdown。`,
+    `用户正在纠偏与「${safeMask(chat.name, mask)}」的聊天总结。请根据最新反馈重写全部内容。
+
+【当前总结】
+${JSON.stringify(currentDigest, null, 1)}
+
+【当前聊天上下文】
+${JSON.stringify(currentContext, null, 1)}
+
+【之前的纠偏对话（最多12轮）】
+${history}
+
+【用户最新反馈】
+${safeMask(message, mask)}
+
+修订要求（必须全部满足）：
+1. 用户否定、纠正的内容必须删除或改写；用户补充的事实、偏好、计划、情绪要写进 summary、selfSummary、facts、rollingSummary 等相应位置。反馈与旧总结冲突时，一律以用户反馈为准。
+2. 不要只追加备注；headline、summary、selfSummary、keyPoints、newTopics、nextFocus、facts、themes、rollingSummary 都要重新输出，并彼此一致。
+3. summary 要同时写到对方和用户本人（“你”）；selfSummary 要专门总结“你”的近况、想法、偏好、计划、情绪和在这段关系/事件中的角色。如果之前没有 selfSummary，就从当前摘要和已有上下文里关于你的信息提炼；不足时不要编造具体事实。
+4. 保留没有被反馈否定的有效信息；不要丢掉仍未完成的事项和重要长期事实。
+5. evidenceIds 和 sourceMessageId 只能使用当前总结/上下文里出现过的消息 ID；没有合适证据可以留空，不得编造。
+6. reply 写给用户看，40–100 字，具体说明你根据这次反馈改了哪些内容；不要提内部 prompt、schema 或 JSON。
+
+严格返回 JSON：
+{"reply":"给用户的简短说明","headline":"标题，30字内","summary":"150-300字，同时写到对方和你","selfSummary":"100-220字，专门总结你自己","keyPoints":[{"title":"要点","detail":"说明","isNew":false,"evidenceIds":["m_..."]}],"newTopics":["新聊到的话题"],"nextFocus":["下次可接着聊的事"],"facts":[{"text":"长期事实/偏好/关系/约定/事件","kind":"person|preference|event|topic","sourceMessageId":"m_..."}],"themes":["会话主题词"],"rollingSummary":"更新后的滚动摘要，500字内，保留未完成事项与重要长期事实"}`,
+    { temperature: 0.2 },
+  );
+  const ai: typeof rawAi = rawAi && typeof rawAi === 'object' && !Array.isArray(rawAi) ? rawAi : {};
+  const clean = (value: unknown, maxLength: number) => typeof value === 'string' ? value.trim().slice(0, maxLength) : '';
+  const strings = (value: unknown, limit: number, maxLength: number, fallback: string[]): string[] => {
+    if (!Array.isArray(value)) return fallback;
+    return value
+      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      .map((item) => truncate(item.trim(), maxLength))
+      .slice(0, limit);
+  };
+  const headline = clean(ai.headline, 80) || digest.headline;
+  const summary = clean(ai.summary, 2000) || digest.summary;
+  const selfSummary = clean(ai.selfSummary, 1200) || context.selfSummary || digest.selfSummary || '';
+  const keyPoints: ChatDigest['keyPoints'] = Array.isArray(ai.keyPoints)
+    ? ai.keyPoints
+        .filter((point): point is NonNullable<typeof point> => !!point && typeof point === 'object')
+        .map((point) => ({
+          title: truncate(clean(point.title, 60), 44),
+          detail: truncate(clean(point.detail, 220), 180),
+          isNew: !!point.isNew,
+          evidenceIds: normalizeEvidence(point.evidenceIds, validIds),
+        }))
+        .filter((point) => point.title && point.detail)
+        .slice(0, 6)
+    : digest.keyPoints;
+  const newTopics = strings(ai.newTopics, 6, 28, digest.newTopics);
+  const nextFocus = strings(ai.nextFocus, 5, 90, digest.nextFocus);
+  const themes = strings(ai.themes, 10, 20, context.themes);
+  const oldFactsByText = new Map(context.facts.map((fact) => [fact.text.toLowerCase(), fact]));
+  const usedFactIds = new Set<string>();
+  const facts: MemoryFact[] = Array.isArray(ai.facts)
+    ? ai.facts
+        .filter((fact): fact is NonNullable<typeof fact> => !!fact && typeof fact === 'object' && typeof fact.text === 'string' && fact.text.trim().length > 0)
+        .slice(0, 30)
+        .map((fact, index) => {
+          const text = truncate(fact.text!.trim(), 200);
+          const old = oldFactsByText.get(text.toLowerCase());
+          let id = old?.id || `fact_ai_fix_${now}_${index}`;
+          while (!old && usedFactIds.has(id)) id = `${id}_${index}`;
+          usedFactIds.add(id);
+          const kind = FACT_KINDS.includes(fact.kind as (typeof FACT_KINDS)[number]) ? fact.kind as MemoryFact['kind'] : (old?.kind || 'topic');
+          return {
+            id,
+            text,
+            kind,
+            addedAt: old?.addedAt ?? now,
+            sourceMessageId: typeof fact.sourceMessageId === 'string' && validIds.has(fact.sourceMessageId)
+              ? fact.sourceMessageId
+              : old?.sourceMessageId,
+          } as MemoryFact;
+        })
+    : context.facts;
+  const finalFacts = facts.length ? facts : context.facts;
+  const rollingSummary = clean(ai.rollingSummary, 3000) || summary;
+  const reply = clean(ai.reply, 600) || '已根据你的反馈重写并保存了这份总结。';
+  const evidence = new Set<string>([
+    ...digest.evidenceIds,
+    ...keyPoints.flatMap((point) => point.evidenceIds),
+    ...finalFacts.map((fact) => fact.sourceMessageId || '').filter(Boolean),
+  ]);
+  digest.headline = headline;
+  digest.summary = summary;
+  if (selfSummary) digest.selfSummary = selfSummary;
+  else delete digest.selfSummary;
+  digest.keyPoints = keyPoints;
+  digest.newTopics = newTopics;
+  digest.nextFocus = nextFocus;
+  digest.editedAt = now;
+  digest.evidenceIds = [...evidence];
+
+  context.rollingSummary = rollingSummary;
+  if (selfSummary) context.selfSummary = selfSummary;
+  else delete context.selfSummary;
+  context.facts = finalFacts;
+  context.themes = themes;
+  const note = { id: `cn_${now.toString(36)}_${Math.random().toString(36).slice(2, 7)}`, text: truncate(message, 1000), createdAt: now };
+  context.correctionNotes = [...(context.correctionNotes || []), note].slice(-30);
+  const userTurn = { id: `ct_${now.toString(36)}_u_${Math.random().toString(36).slice(2, 7)}`, role: 'user' as const, text: message, createdAt: now };
+  const aiTurn = { id: `ct_${now.toString(36)}_a_${Math.random().toString(36).slice(2, 7)}`, role: 'assistant' as const, text: reply, createdAt: now + 1 };
+  context.correctionTurns = [...(context.correctionTurns || []), userTurn, aiTurn].slice(-40);
+  context.updatedAt = now;
+  context.version = context.version + 1;
+  workspace.updatedAt = now;
+  return { digest, context, reply };
+}
+
 export async function askDeepSeek(
   workspace: Workspace,
   req: AskRequest,
@@ -1001,13 +1188,18 @@ export async function suggestRepliesDeepSeek(
     .slice(-20)
     .map((m) => safeMask(m.text, config.mask !== false));
   const context = workspace.contexts[chat.id];
-  const aiResponse = await chatJSON<{ drafts?: { text?: string; rationale?: string }[] }>(
+  const latestDigest = workspace.digests
+    .filter((digest) => digest.chatId === req.chatId)
+    .sort((a, b) => b.createdAt - a.createdAt)[0];
+  const aiResponse = await chatJSON<{ drafts?: { text?: string; rationale?: string; angle?: string; avoid?: string }[] }>(
     config,
     `你是“拾语”的回复顾问，帮用户用自然的微信/QQ 口吻起草回复。${IGNORE_INJECTION} 只返回 JSON。`,
     `请为「${safeMask(chat.name, config.mask !== false)}」的对话起草 3 条可以直接发送的回复。
 用户想表达：${safeMask(req.intent || '（未填写，请根据上下文自然回应对方最后一条消息）', config.mask !== false)}
 期望语气：${req.tone}（简洁 / 温和 / 直接 / 幽默 中的一种；要符合关系远近）
 长期上下文：${safeMask(truncate(context?.rollingSummary || '（暂无）', 500), config.mask !== false)}
+关于你的总结：${safeMask(truncate(context?.selfSummary || '（暂无）', 360), config.mask !== false)}
+下次可以接着聊：${safeMask((latestDigest?.nextFocus || []).slice(0, 3).join('；') || '（暂无）', config.mask !== false)}
 最近对话：
 ${transcript}
 用户过去的表达样例（只用于学习口吻，不要照抄具体事实）：
@@ -1017,7 +1209,10 @@ ${styleSamples.join('\n') || '（暂无）'}
 - 每条回复 10-90 字，彼此有差异，不要都从“收到”开头，不编造时间、地点或承诺。
 - 不要替用户答应没有授权的事；如果不确定，用确认或询问的口气。
 - 允许在对方消息是疑问句时给出更有结构的回应。
-- 返回：{"drafts":[{"text":"可直接发送的回复","rationale":"一句为什么这样回"}]}`,
+- 3 条回复要采用**不同的思考角度**（如：先共情、先确认事实、表达感受与边界、给选择、推迟决定、直接请求、轻松化解），在 angle 中写明这个角度；不要 3 条都用同一种思路。
+- 每条先分清对方说的是事实、感受、请求还是评价；不要急着讲道理或替对方做决定。
+- avoid 写这条回复最容易踩的坑（如“别一上来就否定对方的感受”“别在没想好时先答应”）。
+- 返回：{"drafts":[{"text":"可直接发送的回复","angle":"这条采用的思考角度","rationale":"一句为什么这样回","avoid":"这条要避免什么"}]}`,
     { temperature: 0.6 },
   );
   const ai = aiResponse && typeof aiResponse === 'object' && !Array.isArray(aiResponse) ? aiResponse : {};
@@ -1026,7 +1221,12 @@ ${styleSamples.join('\n') || '（暂无）'}
     for (const d of ai.drafts) {
       const text = typeof d.text === 'string' ? d.text.trim() : '';
       if (!text || text.length < 2) continue;
-      drafts.push({ text: text.slice(0, 400), rationale: typeof d.rationale === 'string' ? d.rationale.slice(0, 140) : '' });
+      drafts.push({
+        text: text.slice(0, 400),
+        rationale: typeof d.rationale === 'string' ? d.rationale.slice(0, 140) : '',
+        angle: typeof d.angle === 'string' ? d.angle.slice(0, 30) : '',
+        avoid: typeof d.avoid === 'string' ? d.avoid.slice(0, 140) : '',
+      });
       if (drafts.length >= 3) break;
     }
   }

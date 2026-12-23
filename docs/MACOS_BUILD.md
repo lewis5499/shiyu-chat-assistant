@@ -97,14 +97,14 @@ bash scripts/build-macos.command
 
 ### 本次测试包验证到哪一步
 
-- Actions 的 macOS runner 上 `npm ci`、42 项自动化测试、Vite/esbuild 构建、universal 打包、DMG/ZIP 生成、artifact 上传全部成功。
+- Actions 的 macOS runner 上 `npm ci`、45 项自动化测试、Vite/esbuild 构建、universal 打包、DMG/ZIP 生成、artifact 上传全部成功。
 - 已把产物下载回本机并核对 SHA-256，与 `RELEASE_CHECKSUMS-mac.txt` 一致。
 - ZIP 内是 `拾语.app`；`Contents/MacOS/拾语` 为 `CAFEBABE` 通用 Mach-O（x64 + arm64 双架构）；包含 `Info.plist`、`icon.icns`、`app.asar` 与随包资源。Info.plist 中 `CFBundleIdentifier=com.shiyu.chatassistant`、版本 `1.0.0`；DMG 是带 `koly` UDIF 尾标识的磁盘镜像。
 - **没有做**：在真实 Mac 上双击运行、导入文件、生成总结、导出、托盘、深色模式与 Gatekeeper 的人工验收；也没有签名、公证。
 
 ## 已完成哪些 macOS 适配
 
-- 窗口：macOS 使用 `hiddenInset` 标题栏和原生红绿灯按钮；标题栏内容为红绿灯留出左侧空间；Windows 保留原来的 `titleBarOverlay` 深色标题栏适配。
+- 窗口：全平台统一为无边框透明窗口 + 22px 圆角玻璃外壳（Apple 风格的圆角外观）；标题栏左侧是自定义 macOS 风格红黄绿交通灯（关闭 / 最小化到托盘 / 最大化还原），双击标题栏空白也可最大化还原，最大化时自动铺满屏幕；不再依赖 macOS `hiddenInset` 或 Windows `titleBarOverlay` 原生按钮。
 - 菜单：macOS 提供标准应用菜单（关于、隐藏、退出）和编辑菜单（撤销、复制、粘贴、全选），保证 Cmd+C/V 正常工作。
 - 字体：加入 `-apple-system`、`SF Pro`、`PingFang SC` 等系统字体回退；数字字体也带 macOS 回退。
 - 托盘：最小化时 Windows 隐藏任务栏按钮、macOS 隐藏 Dock 图标；托盘菜单和再次启动拾语恢复窗口的逻辑跨平台。
@@ -115,6 +115,7 @@ bash scripts/build-macos.command
 
 - **“从本机微信读取”和微信新消息自动同步仍只支持 Windows 微信 4.x**（依赖 Windows 的 WCDB 密钥提取与 `xwechat_files` 数据库布局）。Mac 版导入请使用「选择文件」，导入已导出的聊天记录/拾语归档。
 - 因而设置页不会出现「微信新消息自动同步」卡片；其它页面、总结、提问、待办、导出、备份、托盘均可使用。
+- **本机 Ollama**：设置页的「本机 Ollama」与 Windows 共用同一代码路径（`/api/chat`、`/api/tags`，可读取本机模型、测试连接）；按用户要求**没有在真实 Mac 上测试 Ollama**，也没有在 Mac 上验证本地模型的速度/输出质量；Windows 已用 qwen3:8b 实测通过。
 - 构建已在 GitHub 的 macOS runner 上跑通，但上述窗口/托盘/交互/签名/公证流程**还没有在真实 Mac 桌面上人工验收**。请在 Mac 上先运行 `npm test`，再手动检查：首次启动空工作区、导入文件、生成总结、导出、深色模式、最小化到托盘、从托盘恢复、退出。
 - 如果 macOS 上出现界面或签名问题，请把 Mac 型号、macOS 版本、Node 版本和终端中的构建日志发回来；这些只能在 macOS 上复现和修正。
 

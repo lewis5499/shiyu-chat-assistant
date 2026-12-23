@@ -16,8 +16,11 @@ export interface AppStoreOptions {
 }
 
 const DEFAULT_SETTINGS: SettingsStored = {
+  provider: 'deepseek',
   baseUrl: 'https://api.deepseek.com',
   model: 'deepseek-flash',
+  ollamaBaseUrl: 'http://127.0.0.1:11434',
+  ollamaModel: 'qwen3:8b',
   maskBeforeSend: true,
 };
 
@@ -127,6 +130,14 @@ function validReport(report: any): boolean {
   return true;
 }
 
+function validMapNode(node: any, depth = 0): boolean {
+  if (!isRecord(node) || depth > 12 || typeof node.id !== 'string' || typeof node.title !== 'string') return false;
+  if (node.summary !== undefined && typeof node.summary !== 'string') return false;
+  if (node.evidenceIds !== undefined && !stringArray(node.evidenceIds)) return false;
+  if (node.children !== undefined && (!Array.isArray(node.children) || !node.children.every((child: any) => validMapNode(child, depth + 1)))) return false;
+  return true;
+}
+
 function validContext(context: any): boolean {
   if (!isRecord(context) || typeof context.chatId !== 'string' || typeof context.rollingSummary !== 'string'
     || !finiteNumber(context.coveredUntil) || !finiteNumber(context.coveredMessageCount)
@@ -135,6 +146,14 @@ function validContext(context: any): boolean {
   if (context.correctionNotes !== undefined && (!Array.isArray(context.correctionNotes)
     || !context.correctionNotes.every((note: any) => isRecord(note) && typeof note.id === 'string'
       && typeof note.text === 'string' && finiteNumber(note.createdAt)))) return false;
+  if (context.correctionTurns !== undefined && (!Array.isArray(context.correctionTurns)
+    || !context.correctionTurns.every((turn: any) => isRecord(turn) && typeof turn.id === 'string'
+      && oneOf(turn.role, ['user', 'assistant']) && typeof turn.text === 'string' && finiteNumber(turn.createdAt)))) return false;
+  if (context.memoryMap !== undefined) {
+    const map = context.memoryMap;
+    if (!isRecord(map) || typeof map.rootTitle !== 'string' || !finiteNumber(map.generatedAt)
+      || !Array.isArray(map.branches) || !map.branches.every((branch: any) => validMapNode(branch))) return false;
+  }
   if (context.coveredMessageIds !== undefined && !stringArray(context.coveredMessageIds)) return false;
   if (context.updatedAt !== null && !finiteNumber(context.updatedAt)) return false;
   if (!Array.isArray(context.facts) || !context.facts.every((fact: any) => isRecord(fact) && typeof fact.id === 'string'
@@ -172,6 +191,7 @@ export function validateWorkspace(raw: unknown): Workspace {
   if (raw.selfName !== undefined && typeof raw.selfName !== 'string') invalidWorkspace('用户名称格式无效');
   if (raw.selfId !== undefined && typeof raw.selfId !== 'string') invalidWorkspace('用户标识格式无效');
   if (raw.demoExplicit !== undefined && typeof raw.demoExplicit !== 'boolean') invalidWorkspace('示例数据标记格式无效');
+  if (raw.selfPortrait !== undefined && !validSelfPortrait(raw.selfPortrait)) invalidWorkspace('自我画像格式无效');
   if (Array.isArray(raw.tasks)) {
     if (!raw.tasks.every((t: unknown) => isRecord(t) && typeof t.id === 'string' && typeof t.title === 'string'
       && typeof t.detail === 'string' && oneOf(t.status, ['todo', 'doing', 'done', 'blocked'])
@@ -207,6 +227,30 @@ export function validateWorkspace(raw: unknown): Workspace {
     }
   }
   return normalizeWorkspace(raw as unknown as Workspace);
+}
+
+function validPortraitItems(value: unknown, allowExample: boolean): boolean {
+  return Array.isArray(value) && value.every((item: any) => isRecord(item)
+    && typeof item.title === 'string' && typeof item.summary === 'string'
+    && (!allowExample || item.example === undefined || typeof item.example === 'string'));
+}
+
+function validSelfPortrait(raw: any): boolean {
+  if (!isRecord(raw) || !finiteNumber(raw.generatedAt) || typeof raw.headline !== 'string' || typeof raw.overview !== 'string') return false;
+  if (!finiteNumber(raw.sourceChatCount) || !finiteNumber(raw.sourceSummaryCount)) return false;
+  if (!validPortraitItems(raw.traits, false) || !validPortraitItems(raw.strengths, true) || !validPortraitItems(raw.growthAreas, true)) return false;
+  if (!Array.isArray(raw.relationships) || !raw.relationships.every((item: any) => isRecord(item)
+    && typeof item.chat === 'string' && typeof item.otherIdentity === 'string'
+    && typeof item.yourIdentity === 'string' && typeof item.dynamic === 'string')) return false;
+  if (!stringArray(raw.communicationPatterns)) return false;
+  if (!validPortraitItems(raw.practices, true)) return false;
+  const play = raw.replyPlaybook;
+  if (!isRecord(play) || !stringArray(play.pauseSteps) || !stringArray(play.avoid)) return false;
+  if (!Array.isArray(play.angles) || !play.angles.every((item: any) => isRecord(item) && typeof item.name === 'string' && typeof item.hint === 'string')) return false;
+  if (!Array.isArray(play.nextLines) || !play.nextLines.every((item: any) => isRecord(item) && typeof item.when === 'string'
+    && typeof item.say === 'string' && (item.why === undefined || typeof item.why === 'string'))) return false;
+  if (!Array.isArray(play.techniques) || !play.techniques.every((item: any) => isRecord(item) && typeof item.name === 'string' && typeof item.how === 'string')) return false;
+  return true;
 }
 
 export class AppStore {
@@ -270,8 +314,11 @@ export class AppStore {
     try {
       const raw = JSON.parse(fs.readFileSync(this.settingsPath, 'utf8')) as Partial<SettingsStored>;
       return {
+        provider: raw.provider === 'ollama' ? 'ollama' : 'deepseek',
         baseUrl: raw.baseUrl || DEFAULT_SETTINGS.baseUrl,
         model: migrateModelName(raw.model || DEFAULT_SETTINGS.model),
+        ollamaBaseUrl: raw.ollamaBaseUrl || DEFAULT_SETTINGS.ollamaBaseUrl,
+        ollamaModel: raw.ollamaModel || DEFAULT_SETTINGS.ollamaModel,
         maskBeforeSend: raw.maskBeforeSend !== false,
         apiKeyEnc: raw.apiKeyEnc,
       };
@@ -398,10 +445,14 @@ export class AppStore {
   getPublicSettings(): SettingsPublic {
     const key = this.getApiKey();
     return {
+      provider: this.settings.provider === 'ollama' ? 'ollama' : 'deepseek',
       baseUrl: this.settings.baseUrl,
       model: this.settings.model,
+      ollamaBaseUrl: this.settings.ollamaBaseUrl || DEFAULT_SETTINGS.ollamaBaseUrl!,
+      ollamaModel: this.settings.ollamaModel || DEFAULT_SETTINGS.ollamaModel!,
       maskBeforeSend: this.settings.maskBeforeSend,
       hasKey: !!key,
+      aiReady: this.settings.provider === 'ollama' || !!key,
       keyHint: key ? `${key.slice(0, 3)}••••${key.slice(-4)}` : '',
     };
   }
@@ -417,14 +468,20 @@ export class AppStore {
   }
 
   updateSettings(patch: {
+    provider?: 'deepseek' | 'ollama';
     baseUrl: string;
     model: string;
+    ollamaBaseUrl?: string;
+    ollamaModel?: string;
     maskBeforeSend: boolean;
     apiKey?: string;
     clearKey?: boolean;
   }): SettingsPublic {
+    this.settings.provider = patch.provider === 'ollama' ? 'ollama' : 'deepseek';
     this.settings.baseUrl = patch.baseUrl.trim() || DEFAULT_SETTINGS.baseUrl;
     this.settings.model = patch.model.trim() || DEFAULT_SETTINGS.model;
+    this.settings.ollamaBaseUrl = (patch.ollamaBaseUrl || '').trim() || DEFAULT_SETTINGS.ollamaBaseUrl;
+    this.settings.ollamaModel = (patch.ollamaModel || '').trim() || DEFAULT_SETTINGS.ollamaModel;
     this.settings.maskBeforeSend = !!patch.maskBeforeSend;
     if (patch.clearKey) {
       delete this.settings.apiKeyEnc;

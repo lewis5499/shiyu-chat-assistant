@@ -12,8 +12,9 @@
 | 归档与回导、媒体还原、去重（`tests/archive-import.test.ts`） | 5 | 通过 |
 | 存储恢复、导入校验、并发、长跑、大数据、超时、默认空工作区、旧示例迁移与自动备份（`tests/robustness.test.ts`） | 11 | 通过 |
 | 独立复核回归：脱敏、消息覆盖、超长分段、引用、校验、备份与纠偏（`tests/review-regressions.test.ts`） | 8 | 通过 |
+| 记忆导图、自我画像与本地 Ollama（`tests/growth-map-ollama.test.ts`） | 3 | 通过 |
 | 微信 4 本机数据库解析：文本/媒体/系统消息、本人识别、时间/人群范围、去重合并（`tests/wechat-local.test.ts`） | 3 | 通过 |
-| **自动化合计** | **42** | **全部通过** |
+| **自动化合计** | **45** | **全部通过** |
 | TypeScript 严格检查、Vite 生产构建、esbuild | — | 通过 |
 | Playwright 界面流程（7 页、生成、证据、待办、聊天总结、提问、导出、深色） | 全流程 | 无页面异常 |
 | Playwright 并发/导入/崩溃恢复测试 | 6 组 | 通过 |
@@ -126,7 +127,7 @@
 - 2 处原生 `<audio controls>` 替换为 `VoicePlayer` 圆角播放条（播放/暂停、拖动进度、时间、键盘调整）；
 - 修复用户截图中的深浅主题 bug：切换主题时通过 IPC 调用 `BrowserWindow.setTitleBarOverlay` 同步更新 Windows 原生最小化/最大化/关闭按钮区域底色与图标色，深色模式不再出现白色方块；同时更新窗口背景色。
 - `scripts/qa-controls.cjs` 逐页确认页面中 `select / datalist / input[type=date] / audio[controls]` 数量为 0，并实际操作了模型菜单、范围下拉、日期选择、待办状态、主题切换；`scripts/qa-flows.cjs` 的自定义报告日期也改为通过日历控件选择。
-- `scripts/qa-wechat-import.cjs` 覆盖本机微信聊天选择、范围、预览、本人身份下拉（Escape 只关菜单不关弹窗）、导入、聊天页与首页渲染。自动化测试总数为 **42**，全部通过。
+- `scripts/qa-wechat-import.cjs` 覆盖本机微信聊天选择、范围、预览、本人身份下拉（Escape 只关菜单不关弹窗）、导入、聊天页与首页渲染。自动化测试总数为 **45**，全部通过。
 
 ### 2.11 默认空工作区，示例数据需主动导入
 
@@ -134,7 +135,7 @@
 - 示例数据只由用户主动点击「导入示例数据」触发（首页空状态或设置 → 本机数据）；载入后侧栏、设置页、导出页显示「示例」标记。
 - `Workspace` 新增 `demoExplicit` 标记（仅主动加载示例时为 true）。升级前的旧版自动示例工作区没有该标记，首次启动会被替换为空工作区并清理示例媒体；用户已导入的真实数据（`demo: false`）不受影响。若「主文件是旧自动示例、备份是真实数据」，启动时会优先恢复真实备份而不是清空，避免早期「先看示例再导入真实数据」的用户丢记录。
 - 首页、聊天、总结、待办、导出等空状态都按「从本机微信读取 / 选择文件 / 导入示例数据」给出下一步入口，不再出现“去生成总结但无数据”的循环。
-- `scripts/qa-empty.cjs` 验证：全新数据目录启动为 0 条消息，刷新仍为 0；七个页面均可正常打开且无渲染错误；在首页点击「导入示例数据」后才出现 8 个聊天、515 条消息和「示例」标记，刷新后仍保留。
+- `scripts/qa-empty.cjs` 验证：全新数据目录启动为 0 条消息，刷新仍为 0；七个原有页面均可正常打开且无渲染错误（成长页另由 Mock QA 覆盖）；在首页点击「导入示例数据」后才出现 8 个聊天、约 500 条消息和「示例」标记，刷新后仍保留。示例消息按当前时间生成，午夜后数量从 515 变为 484；脚本已改为校验区间和刷新前后一致，不再硬编码 515。
 - `tests/robustness.test.ts` 新增「默认空、显式请求才载入示例」「启动时丢弃旧版自动示例」「旧示例主文件背后保留真实备份」三组回归测试。
 - `qa-flows.cjs`、`qa-controls.cjs`、`qa-import.cjs`、`qa-hardening.cjs`、`qa-crash.cjs`、`qa-screens.cjs` 在测试开始时显式载入示例数据，确保和用户点击「导入示例数据」得到的状态一致。
 
@@ -179,7 +180,7 @@
 - 进度：新增 `ChatSummaryProgress` 与 `chat:summary-progress` IPC 事件；聊天页按钮实时显示「分段阅读 12/34」「合并摘要 2/3」「整理最终摘要…」。聊天记忆空状态也说明消息多时会自动分段。
 - 测试 `tests/review-regressions.test.ts` 改为 600 条长消息、`deepseek-flash`：验证 10+ 分段、合并阶段触发、首/中/尾消息（0/300/599）都在分段 prompt 中、进度依次出现 chunk/merge/final，且 600 条全部进入 `coveredMessageIds`。
 - 真实数据试跑：用已保存 Key 对上述 27,619 条消息的**数据副本**调用新版摘要，54 个分段摘要并发 3 段完成，触发 3 个合并分组，最终返回 `engine=deepseek / mode=baseline / messageCount=27619`；`coveredMessageIds=27619`、`initialComplete=true`、上下文版本 1。共收到 59 个进度事件（含 chunk 初始 0、55 个完成事件、3 个 merge、1 个 final），耗时约 113 秒；摘要已写回本机工作区（原始数据未上传仓库）。试跑日志/副本（含真实聊天内容与临时设置）已删除，不进入 Git。
-- 当前自动化合计 **42** 项全部通过。提示：该 27,619 条消息的聊天实测约 54 段、113 秒，虽并发 3 段且使用 Flash，仍会产生相应 token 费用和等待；可用「本地总结」即时完成，或在长聊天中少选历史范围。
+- 当前自动化合计 **45** 项全部通过。提示：该 27,619 条消息的聊天实测约 54 段、113 秒，虽并发 3 段且使用 Flash，仍会产生相应 token 费用和等待；可用「本地总结」即时完成，或在长聊天中少选历史范围。
 
 ### 2.16 情绪估算口径与图片占位说明（2026-12-23）
 
@@ -188,16 +189,42 @@
 - 实测同一 27,619 条私聊：旧口径为积极 5% / 中性 94% / 消极 1%、估算 51；新口径只用 21,969 条真实文字消息（排除 5,596 条媒体占位等）后为 26% / 73% / 1%、估算 55。数字变化来自口径与词表修正，不代表真实心理状态；它仍然只是粗粒度趋势参考，要真正做语义级情绪/关系判断，应另行调用 AI 并接受相应成本。本次没有把本地数字伪装成 AI 结论。
 - 图片：本机微信导入的图片只写入 `type=image, text='[图片]'` 占位，没有 `mediaRef`；微信 4.x 的原图是加密 `.dat`（V2 AES-128-ECB + XOR，需从进程内存提取图片密钥），当前导入管线不读取这张密钥，也不解密原图。因此聊天里显示“图片（本机微信导入暂未包含原图）”。已把弹窗提示、聊天占位和图片预览空状态改成明确说明，避免误以为文件丢失。
 - 想看到图片：用带媒体的导出文件（如 WeChatMsg / 含 `02_图片` 的拾语归档 ZIP）导入；拾语归档回导会还原图片、语音、视频和文件。本机微信图片解密留作后续可选增强，本次没有声称已支持。
-- 新增 `tests/engine.test.ts` 情绪用例：验证口语/否定能分出积极与消极、图片和表情占位不进入分母，百分比合计数不超过 100；自动化合计 **42** 项通过。
+- 新增 `tests/engine.test.ts` 情绪用例：验证口语/否定能分出积极与消极、图片和表情占位不进入分母，百分比合计数不超过 100；自动化合计 **45** 项通过。
 
 ### 2.17 聊天纠偏、关于你的总结与“只手动调用 AI”（2026-12-23）
 
-- **只手动调用 AI**：代码审计 `chat:summarize` 只由聊天页「总结全部历史消息 / 总结新消息」和聊天记忆空状态按钮触发；自动同步、启动、切换聊天、导入历史、保存纠偏都不调用 DeepSeek。界面新增“AI 总结只在你手动点击按钮时调用；自动同步不会自动分析历史”的提示。上一轮用真实 Key 跑 27,619 条消息是测试时手动调用并写回，并非程序自动计划任务。
-- **纠偏**：新增 `chat:apply-correction` IPC、纯函数 `src/main/corrections.ts` 与 `ChatCorrectionModal`；最新总结卡和右侧「聊天上下文」有「纠偏」入口。可修改：标题、摘要正文、关于你、要点（增删改）、新话题、下次聊、上下文摘要、长期记忆（增删改、点击标签切换类型）、常聊话题；可新增/删除纠偏备注。保存仅本地写盘，不调用 API。
-- 纠偏保存后：`digest.editedAt` 设置并在卡片显示「已人工纠偏」；`context.correctionNotes` 持久化；`validateWorkspace` 校验新增的可选字段。下一次手动 AI 总结的 prompt 会把备注作为「用户人工纠偏 · 必须遵守」放在 prior 之后，明确“若与原文/旧摘要冲突，以用户纠偏为准，不得恢复已否定说法”；编辑后的摘要/关于你/长期记忆也通过 prior 带入。
-- **关于你的总结**：分段摘要新增 `selfNotes`（专门记录用户本人——聊天中标注“本人”的一方——的经历、想法、偏好、计划、情绪、表达习惯与关系角色）；最终输出新增 `selfSummary`（100–220 字），要求 `summary` 同时写对方和“你”，不能只写对方。`ChatContext.selfSummary` 保存并在右侧「关于你」显示，总结卡也单列「关于你」；纠偏弹窗可编辑。
-- 回归测试 `tests/review-regressions.test.ts` 新增：先用本地总结建立上下文，再 `applyChatCorrection` 修改标题/摘要/关于你/上下文/要点/话题/长期记忆并新增纠偏备注，确认消息数据未被改动、workspace 校验通过；追加新消息后调用 Mock AI 总结，断言 prompt 包含「用户人工纠偏」「不是风险」「已有关于“你”的总结」「最近在准备考试」「selfSummary」，且纠偏备注与关于你在新上下文中仍保留。该文件 8 项，自动化合计 **42** 项全部通过。
-- 关于现有已生成的那条 27,619 条消息总结：它生成于 `selfSummary` 与纠偏功能之前，因此「关于你」为空；不会自动再调 API 重写。可手动点「总结新消息（N 条）」用新 prompt 生成带「关于你」的新版，或点「纠偏」直接补写关于你/纠偏备注（不消耗 token）。
+- **只手动触发 AI**：代码审计 `chat:summarize` 只由聊天页「总结全部历史消息 / 总结新消息」和聊天记忆空状态按钮触发；`chat:correct-summary` 只在纠偏对话框点击「发送反馈」时触发。自动同步、启动、切换聊天、导入历史、打开/关闭纠偏对话、只输入文字都不调用 DeepSeek；界面逐处注明“发送反馈才会调用 AI/消耗 token”。上一轮用真实 Key 跑 27,619 条消息是测试时手动调用并写回，并非程序自动计划任务。
+- **纠偏改为 AI 对话**（按用户最新要求，不再用大表单）：新增 `correctDeepSeekChatSummaryInWorkspace`、`chat:correct-summary` IPC 与对话式 `ChatCorrectionModal`。最新总结卡和右侧「聊天上下文」的「纠偏」打开对话框：顶部显示当前总结，中间是对话气泡，底部输入反馈并「发送反馈」；每轮用户反馈作为权威指令，AI 同时重写 headline、summary、selfSummary、keyPoints、newTopics、nextFocus、facts、themes、rollingSummary，**所有内容一起更新**，不是只追加备注；`reply` 气泡说明改了哪些内容，可连续多轮纠偏。
+- 每轮成功后：`digest.editedAt` 显示「已人工纠偏」；`context.correctionNotes` 与 `context.correctionTurns`（用户/assistant 对话）持久化，`context.version` 递增；`validateWorkspace` 校验新字段；备注以「用户人工纠偏 · 必须遵守」进入之后手动总结 prompt，优先级高于原文/旧摘要，避免再次写错。
+- **关于你的总结**：分段摘要新增 `selfNotes`（专门记录用户本人——聊天中标注“本人”的一方——的经历、想法、偏好、计划、情绪、表达习惯与关系角色）；最终输出新增 `selfSummary`（100–220 字），要求 `summary` 同时写对方和“你”，不能只写对方。`ChatContext.selfSummary` 保存并在右侧「关于你」显示，总结卡也单列「关于你」；纠偏对话重写时同步更新。
+- 回归测试 `tests/review-regressions.test.ts` 更新为 AI 纠偏对话：先用本地总结建立上下文，再以 Mock 调 `correctDeepSeekChatSummaryInWorkspace`，断言 prompt 含当前总结与用户反馈，返回的 reply/标题/摘要/关于你/要点/新话题/下次聊/长期记忆/主题/上下文摘要全部重写，correctionNotes 与 correctionTurns 留存，版本 +1、消息数不变、workspace 校验通过；追加新消息后再跑 Mock 手动总结，断言其 prompt 仍包含「用户人工纠偏」「不是风险」「已有关于“你”的总结」「最近在准备考试」「selfSummary」。
+- UI 实测（本地 Mock 网关，不消耗真实 token）：打开对话/输入文字时模型调用次数为 0；点「发送反馈」后调用恰好 1 次，请求包含当前总结与完整反馈；对话出现 user + assistant 气泡，顶部预览更新为新的标题/摘要/关于你；关闭后总结卡显示「已人工纠偏」和「关于你」；数据中 version +1、notes=1、turns=[user,assistant]；全程无页面错误。
+- 真实工作区中已有第 2 版总结（带 `selfSummary`）；没有自动触发；之后的纠偏对话和手动总结都会继续参考这些字段。自动化合计 **45** 项全部通过。
+
+### 2.18 苹果式圆角窗口外壳与自定义交通灯按钮（2026-12-23）
+
+- 按用户要求，整个软件的最外层从直角系统窗口改为测斜仪/管线仪那种圆角玻璃壳：BrowserWindow 改为 `frame:false + transparent:true`，页面背景透明；`.app-frame` 四周留 10px 透明阴影区，外框 **22px 圆角**、细边线与柔和投影；窗口最大化时自动切换为铺满屏幕、圆角/边距/阴影为 0（`data-window-maximized`）。
+- 因为无边框窗口不再有系统按钮，标题栏左侧加入 macOS 风格**红黄绿三个交通灯**（关闭 / 最小化到托盘 / 最大化和还原），悬停显示符号，双击标题栏空白也可最大化和还原；窗口拖动仍由标题栏 `-webkit-app-region: drag` 实现。主题切换不再需要 Windows 原生 `setTitleBarOverlay`，交通灯与外壳跟随浅色/深色 CSS 变量。
+- 行为保持：点最小化仍走原来的 `win.minimize()` → `minimize` 事件 → 隐藏到托盘；再次启动/托盘恢复；关闭按钮仍退出程序。window 状态通过 `window:state` 查询，最大化/还原后按钮图标与外壳布局同步。
+- 壳层 QA（`shell` 实测）：计算样式 `border-radius=22px`、`margin=10px`、交通灯 3 个、主题按钮 1 个、标题栏左内边距 78px；点最大化后 `getWindowState().maximized=true`、`data-window-maximized=true`、圆角/边距为 0；再点还原恢复；点最小化后 `getWindowState()` 返回 `minimized=true, visible=false, tray=true`，进程仍响应；再次启动同一账号恢复窗口；全程无页面错误。
+- 文档截图 01、03–08 重新拍摄为带圆角外壳的新界面；`docs/screenshots` 不包含真实聊天数据。
+
+### 2.19 记忆导图、跨聊天自我画像与回复思路（2026-12-23）
+
+- **记忆导图**（聊天页新增「记忆导图」标签）：本地先用 `src/shared/memoryMap.ts` 把已有总结、关于你、长期记忆、话题和纠偏整理成 7 个可展开维度——时间主线、事件主线、人物与关系、关于你、偏好与习惯、话题脉络、后续跟进（有纠偏时加「人工纠偏」）；节点可逐层点开/收起，带原消息证据的节点保留 `EvidenceChip`。本地导图不调用 AI、不读原文。
+- 手动点「AI 生成细致导图」才调用 AI：`generateDeepSeekChatMemoryMapInWorkspace` 把当前总结、关于你、长期记忆和纠偏发给模型，要求按上述多维度生成 3 层左右、35–65 个节点、带 `evidenceIds` 的结构，校验后存入 `context.memoryMap`；AI 重新生成会覆盖。叶子节点可点「AI 再展开这一支」→ `expandDeepSeekChatMemoryMapNodeInWorkspace` 生成 2–4 个更细子节点并追加（总节点/深度有上限）。`validateWorkspace` 校验 `memoryMap`。
+- **跨聊天自我画像**（主导航新增「成长」页）：汇总所有聊天已有的「关于你」、总结、长期记忆与纠偏，本地先展示「我在不同关系里的样子」（每个聊天的关于你）、共同话题，以及通用思考框架；点「AI 生成自我画像」才调用 AI，结果存 `workspace.selfPortrait`。
+- 自我画像 JSON 包括：总览、特质/角色、**做得好的地方**、**可以练习的地方（不足/盲点）**、每段关系的**二者身份**（`otherIdentity` 对方是谁 / `yourIdentity` 在这段关系里的你 / `dynamic` 互动模式）、沟通与关系模式、**回复前先想**（暂停步骤、考虑角度、思考技术、避免做法）、**下一句怎么说**（场景 + 可直接说的话 + 为什么）、这周的小练习。Prompt 要求温和具体、不贴诊断标签、不编造、不教操控；源码对应 `src/main/selfPortraitAI.ts`。
+- **回复建议升级**：`ReplyDraft` 增加可选 `angle` / `avoid`；DeepSeek/Ollama 的回复 prompt 要求 3 条回复采用不同思考角度（先共情、先确认事实、表达感受与边界、给选择、推迟决定、直接请求、轻松化解等），并结合 `selfSummary`、`nextFocus`；回复抽屉显示「思路」和「注意」。本地回复仍可用，只是没有 AI 角度字段。
+- 测试与 UI QA：`tests/growth-map-ollama.test.ts` 覆盖本地导图维度/展形、Mock AI 导图生成与叶子展开、跨聊天自我画像字段与校验、Ollama 原生请求/模型列表/连接检测/设置持久化（3 项）；全部自动化 **45** 项通过。Mock UI 实测：本地导图 7 分支、点击二级节点节点数 38→44；AI 生成调用 1 次、叶子展开 +1 次；成长页本地基线 7 张卡，AI 生成后标题、优势、盲点、关系、下一句与小练习全部显示；打开/输入/浏览均未额外调用 AI；无页面错误。
+
+### 2.20 本机 Ollama 支持（Windows 实测；Mac 未实测）
+
+- 设置页「AI 模型设置」可在 **DeepSeek API** 与 **本机 Ollama** 间切换：可填 Ollama 地址（默认 `http://127.0.0.1:11434`）与模型名（默认 `qwen3:8b`，推荐）；「读取本机模型」调用 `GET /api/tags` 列出已安装模型并可点选；「测试连接」校验连通性和模型是否已安装；保存写入 `settings.json`（`provider / ollamaBaseUrl / ollamaModel`），`hasKey` 仍表示 DeepSeek Key，新增 `aiReady` 统一表示“可使用 AI”（Ollama 无需 Key）。
+- 客户端（`src/main/deepseek.ts`）：provider=ollama 时走 Ollama 原生 `POST /api/chat`，`stream:false`、`format:'json'`（结构化请求）、`think:false`、`options.num_ctx=32768`、`temperature`、`num_predict=maxTokens`；读取 `message.content`；错误区分“连不上（未启动/地址错）”“模型不存在，请 ollama pull”“超时/内存不足”。请求不发往云端、不发送 API Key。所有聊天总结/纠偏/导图/画像/提问/回复/周期总结都共用 `chatJSON/chatText`，因此统一支持两种 provider。
+- 本地模型上下文更小、更慢：长聊天总结在 Ollama 下改用 10,000 字符/段、7,000 字符直读阈值、串行 1 段（`CHAT_MAP_CONCURRENCY` 仍为 3 仅用于官方模型）、合并预算 12,000 字符；官方 DeepSeek 参数保持不变。所有 AI 入口仍只在用户手动点击/发送时调用；页面提示当前是否为本地模型。
+- **Windows 实测**（2026-12-23，真实本机 Ollama，测试用数据副本，不改真实工作区）：本机已装 `qwen3:8b` 与 `deepseek-r1:32b`；在设置页切到「本机 Ollama」→「读取本机模型」得到 qwen3:8b / deepseek-r1:32b → 选 qwen3:8b → 保存并测试连接成功（“模型已安装”）；`bootstrap.settings` 为 provider=ollama、ollamaModel=qwen3:8b、aiReady=true。真实调用：**回复建议 11 秒**返回 3 条，3 条均有「思路」与「注意」；**记忆导图 46 秒**生成 7 个一级维度、30 个节点（23 个可继续 AI 展开的叶子）；全程无页面错误，模型名记录为 `qwen3:8b`。
+- **Mac**：按用户要求未在 Mac 上测试 Ollama；代码路径与 Windows 相同，已包含在 macOS 构建与 45 项自动化测试中，`docs/MACOS_BUILD.md` 标明未在真实 Mac 上验证 Ollama。本地模型速度/质量取决于机器与模型，推荐先试 qwen3:8b；长聊天用本地模型可能明显更慢。
 
 ## 3. Playwright 端到端结果
 

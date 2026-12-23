@@ -150,7 +150,7 @@ export default function Reports() {
   const prevMessagesCount = workspace.messages.filter(
     (m) => chatIds.includes(m.chatId) && m.timestamp >= prev.start && m.timestamp < prev.end,
   ).length;
-  const aiAvailable = settings.hasKey;
+  const aiAvailable = settings.aiReady;
   const sameEngine = report && ((aiAvailable && report.engine === 'deepseek') || (!aiAvailable && report.engine === 'local'));
   const isUpToDate = !!report && freshCount === 0 && sameEngine;
   const needsRewrite = !!report && aiAvailable && report.engine === 'local';
@@ -203,14 +203,14 @@ export default function Reports() {
   }
 
   const defaultButtonLabel = busy
-    ? aiAvailable ? 'DeepSeek 正在整理…' : '正在整理消息…'
+    ? aiAvailable ? 'AI 正在整理…' : '正在整理消息…'
     : needsRewrite
       ? '用 DeepSeek 重新生成'
       : report && freshCount > 0
         ? `${sameEngine ? '更新总结' : '重新生成'}（新增 ${freshCount} 条）`
         : isUpToDate
           ? '已是最新'
-          : aiAvailable ? '用 DeepSeek 生成总结' : '生成本地总结';
+    : aiAvailable ? '用 AI 生成总结' : '生成本地总结';
 
   return (
     <>
@@ -303,7 +303,7 @@ export default function Reports() {
             {scopeMessages.length > 0 && (
               <div className="report-empty-actions">
                 <button className="btn primary" onClick={generate}>
-                  <Sparkles size={15} /> {aiAvailable ? '用 DeepSeek 生成这份总结' : '生成本地总结'}
+              <Sparkles size={15} /> {aiAvailable ? '用 AI 生成这份总结' : '生成本地总结'}
                 </button>
               </div>
             )}
@@ -499,7 +499,7 @@ export default function Reports() {
             <div className="generating-card">
               <span className="spinner large" />
               <div>
-                <strong>{aiAvailable ? 'DeepSeek 正在阅读这些聊天…' : '正在整理这些聊天…'}</strong>
+              <strong>{aiAvailable ? 'AI 正在阅读这些聊天…' : '正在整理这些聊天…'}</strong>
                 <span>{period.label}，{activeScope.label}，共 {scopeMessages.length} 条消息</span>
               </div>
             </div>

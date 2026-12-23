@@ -4,14 +4,18 @@ import {
   Archive,
   CalendarRange,
   CheckCircle2,
+  Copy,
   Info,
   LayoutDashboard,
   ListChecks,
   MessagesSquare,
+  Minus,
   Moon,
   ScanSearch,
   Settings as SettingsIcon,
   ShieldCheck,
+  Square,
+  Sprout,
   Sun,
   X,
   XCircle,
@@ -28,6 +32,7 @@ import Reports from './pages/Reports';
 import Work from './pages/Work';
 import Chats from './pages/Chats';
 import Ask from './pages/Ask';
+import Growth from './pages/Growth';
 import ExportPage from './pages/Export';
 import Settings from './pages/Settings';
 
@@ -36,6 +41,7 @@ const NAV: { page: Page; label: string; icon: typeof Archive }[] = [
   { page: 'reports', label: '总结', icon: CalendarRange },
   { page: 'work', label: '待办', icon: ListChecks },
   { page: 'chats', label: '聊天', icon: MessagesSquare },
+  { page: 'growth', label: '成长', icon: Sprout },
   { page: 'ask', label: '提问', icon: ScanSearch },
   { page: 'export', label: '导出', icon: Archive },
 ];
@@ -45,6 +51,7 @@ const PAGE_LABEL: Record<Page, string> = {
   reports: '周期总结',
   work: '工作进展',
   chats: '聊天记录',
+  growth: '自我画像',
   ask: '向聊天提问',
   export: '导出与导入',
   settings: '设置',
@@ -78,6 +85,7 @@ export default function App() {
   const [evidenceId, setEvidenceId] = useState<string | null>(null);
   const [importPreview, setImportPreview] = useState<ImportPreview | null>(null);
   const [wechatPickerOpen, setWechatPickerOpen] = useState(false);
+  const [windowMaximized, setWindowMaximized] = useState(false);
   const [importing, setImporting] = useState(false);
   const [fatal, setFatal] = useState('');
   const [loading, setLoading] = useState(true);
@@ -105,6 +113,28 @@ export default function App() {
     try { localStorage.setItem('shiyu:theme', theme); } catch { /* ignore */ }
     void window.shiyu.setWindowTheme(theme).catch(() => { /* main window may be closing */ });
   }, [theme]);
+
+  useEffect(() => {
+    let alive = true;
+    const sync = () => {
+      window.shiyu.getWindowState().then((state) => { if (alive) setWindowMaximized(state.maximized); }).catch(() => { /* ignore */ });
+    };
+    sync();
+    window.addEventListener('resize', sync);
+    return () => { alive = false; window.removeEventListener('resize', sync); };
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.windowMaximized = windowMaximized ? 'true' : 'false';
+  }, [windowMaximized]);
+
+  async function toggleMaximized() {
+    await window.shiyu.toggleMaximizeWindow();
+    try {
+      const state = await window.shiyu.getWindowState();
+      setWindowMaximized(state.maximized);
+    } catch { /* ignore */ }
+  }
 
   useEffect(() => {
     window.shiyu.onWorkspaceChanged((payload) => {
@@ -259,7 +289,23 @@ export default function App() {
   return (
     <AppContext.Provider value={ctxValue}>
       <div className="app-frame">
-        <header className="titlebar">
+        <header
+          className="titlebar"
+          onDoubleClick={(event) => {
+            if (!(event.target as HTMLElement).closest('button')) void toggleMaximized();
+          }}
+        >
+          <div className="traffic-lights" role="group" aria-label="窗口控制">
+            <button type="button" className="traffic-light close" aria-label="关闭窗口" title="关闭" onClick={() => { void window.shiyu.closeWindow(); }}>
+              <X size={8} strokeWidth={3} />
+            </button>
+            <button type="button" className="traffic-light minimize" aria-label="最小化到托盘" title="最小化到托盘" onClick={() => { void window.shiyu.minimizeWindow(); }}>
+              <Minus size={8} strokeWidth={3} />
+            </button>
+            <button type="button" className="traffic-light maximize" aria-label={windowMaximized ? '还原窗口' : '最大化'} title={windowMaximized ? '还原窗口' : '最大化'} onClick={() => { void toggleMaximized(); }}>
+              {windowMaximized ? <Copy size={7.5} strokeWidth={2.6} /> : <Square size={7.5} strokeWidth={2.6} />}
+            </button>
+          </div>
           <div className="brand">
             <span className="brand-mark"><span>拾</span></span>
             <span className="brand-name">拾语</span>
@@ -319,6 +365,7 @@ export default function App() {
               {page === 'reports' && <Reports />}
               {page === 'work' && <Work />}
               {page === 'chats' && <Chats />}
+              {page === 'growth' && <Growth />}
               {page === 'ask' && <Ask />}
               {page === 'export' && <ExportPage />}
               {page === 'settings' && <Settings />}

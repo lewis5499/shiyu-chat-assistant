@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { PeriodType, SettingsPublic, Workspace } from '../shared/types';
 
-export type Page = 'dashboard' | 'reports' | 'work' | 'chats' | 'ask' | 'export' | 'settings';
+export type Page = 'dashboard' | 'reports' | 'work' | 'chats' | 'growth' | 'ask' | 'export' | 'settings';
 
 export interface ReportPreset {
   periodType: PeriodType;

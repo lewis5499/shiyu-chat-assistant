@@ -141,7 +141,7 @@ export default function Ask() {
         </div>
         <div className="page-actions">
           <div className="capability-pill">
-            {settings.hasKey ? <><Sparkles size={13} /> 已配置 DeepSeek</> : <><Search size={13} /> 只在本机查找</>}
+            {settings.aiReady ? <><Sparkles size={13} /> {settings.provider === 'ollama' ? '已配置本机 Ollama' : '已配置 DeepSeek'}</> : <><Search size={13} /> 只在本机查找</>}
           </div>
         </div>
       </div>
@@ -171,7 +171,7 @@ export default function Ask() {
                 <div className="qa-loading">
                   <span className="bot-avatar"><Bot size={16} /></span>
                   <div>
-                    <strong>{settings.hasKey ? 'DeepSeek 正在阅读相关消息…' : '正在查找相关聊天记录…'}</strong>
+              <strong>{settings.aiReady ? 'AI 正在阅读相关消息…' : '正在查找相关聊天记录…'}</strong>
                     <span>在 {scopedMessages.length} 条消息中查找和问题有关的内容</span>
                   </div>
                   <span className="typing-dots"><i /><i /><i /></span>
@@ -235,10 +235,10 @@ export default function Ask() {
                 <small>来自 {activeChats} 个聊天</small>
               </div>
               <div className="scope-mode">
-                {settings.hasKey ? <><Sparkles size={13} /><span>由 DeepSeek 回答</span></> : <><Search size={13} /><span>只在本机匹配原文</span></>}
+                {settings.aiReady ? <><Sparkles size={13} /><span>{settings.provider === 'ollama' ? '由本机 Ollama 回答' : '由 DeepSeek 回答'}</span></> : <><Search size={13} /><span>只在本机匹配原文</span></>}
               </div>
-              {!settings.hasKey && (
-                <button className="btn secondary wide small" onClick={() => navigate('settings')}><Sparkles size={13} /> 设置 DeepSeek</button>
+              {!settings.aiReady && (
+                <button className="btn secondary wide small" onClick={() => navigate('settings')}><Sparkles size={13} /> 设置 AI 模型</button>
               )}
             </div>
 

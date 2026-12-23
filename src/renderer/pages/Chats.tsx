@@ -16,10 +16,12 @@ import {
   History,
   Image as ImageIcon,
   Info,
+  Lightbulb,
   Link2,
   MapPin,
   MessageCircle,
   Mic,
+  Network,
   Paperclip,
   PencilLine,
   Plus,
@@ -65,8 +67,9 @@ import {
 import { contextDeltaMessages } from '../../shared/coverage';
 import type { ChatDigest, ChatSummaryProgress, Message, ReplyResult } from '../../shared/types';
 import ChatCorrectionModal from '../modals/ChatCorrectionModal';
+import ChatMemoryMap from './ChatMemoryMap';
 
-type ChatTab = 'timeline' | 'memory' | 'insights';
+type ChatTab = 'timeline' | 'memory' | 'map' | 'insights';
 
 export default function Chats() {
   const app = useApp();
@@ -191,6 +194,7 @@ export default function Chats() {
           <div className="tabs">
             <button className={tab === 'timeline' ? 'active' : ''} onClick={() => setTab('timeline')}><MessageCircle size={14} /> 聊天记录</button>
             <button className={tab === 'memory' ? 'active' : ''} onClick={() => setTab('memory')}><BookOpen size={14} /> 聊天总结 <span className="tab-count">{digests.length}</span></button>
+            <button className={tab === 'map' ? 'active' : ''} onClick={() => setTab('map')}><Network size={14} /> 记忆导图</button>
             <button className={tab === 'insights' ? 'active' : ''} onClick={() => setTab('insights')}><BrainCircuit size={14} /> 统计分析</button>
           </div>
         </div>
@@ -207,6 +211,7 @@ export default function Chats() {
               />
             )}
             {tab === 'memory' && <ChatMemory key={chat.id} digests={digests} onEvidence={openEvidence} onSummarize={summarize} onCorrect={() => setCorrectionOpen(true)} canCorrect={!!latestDigest && !!context} busy={busy} pending={pending.length} />}
+            {tab === 'map' && <ChatMemoryMap chatId={chat.id} chatName={chat.name} digests={digests} context={context} />}
             {tab === 'insights' && <ChatInsights messages={messages} chatColor={chat.color} />}
           </div>
           <ChatInspector
@@ -242,14 +247,11 @@ export default function Chats() {
       <ChatCorrectionModal
         open={correctionOpen && !!context && !!latestDigest}
         chatId={chat.id}
+        chatName={chat.name}
         context={context}
         digest={latestDigest}
         onClose={() => setCorrectionOpen(false)}
-        onSaved={async () => {
-          setCorrectionOpen(false);
-          await refresh();
-          toast('纠偏已保存，只修改本机内容，没有调用 AI。', 'success');
-        }}
+        onUpdated={async () => { await refresh(); }}
       />
 
       {replyOpen && <ReplyDrawer chatId={chat.id} chatName={chat.name} onClose={() => setReplyOpen(false)} />}
@@ -434,7 +436,7 @@ function ChatMemory({
   const visibleDigests = digests.slice(0, visibleCount);
   return (
     <div className="memory-feed">
-      <div className="memory-manual-note">AI 总结只在你手动点击按钮时调用；自动同步不会自动分析历史。纠偏只改本机内容，不调用 AI。</div>
+      <div className="memory-manual-note">AI 只在你手动点击总结按钮，或在纠偏对话框点「发送反馈」时调用；自动同步、打开或输入文字都不会自动分析历史、不消耗 token。</div>
       {pending > 0 && (
         <div className="inline-alert info compact">
           <RefreshCw size={14} />
@@ -732,11 +734,13 @@ function ReplyDrawer({ chatId, chatName, onClose }: { chatId: string; chatName: 
             </div>
             <button className="btn primary wide" onClick={generate} disabled={busy}>
               {busy ? <span className="spinner" /> : <Sparkles size={15} />}
-              {busy ? (settings.hasKey ? '正在生成 3 个回复…' : '正在用本地方式生成…') : result ? '再生成 3 个' : '生成 3 个回复'}
+              {busy ? (settings.aiReady ? '正在生成 3 个回复…' : '正在用本地方式生成…') : result ? '再生成 3 个' : '生成 3 个回复'}
             </button>
             <div className="privacy-hint">
               <ShieldCheck size={12} />
-              {settings.hasKey ? '会把最近的聊天和你想表达的意思发送给 DeepSeek，不会自动发送消息。' : '现在用本地规则生成。接入 DeepSeek 后，内容会更贴合上下文。'}
+              {settings.aiReady
+                ? (settings.provider === 'ollama' ? '会把最近的聊天和你想表达的意思发送给本机 Ollama，不会自动发送消息。' : '会把最近的聊天和你想表达的意思发送给 DeepSeek，不会自动发送消息。')
+                : '现在用本地规则生成。接入 DeepSeek 或本机 Ollama 后，内容会更贴合上下文。'}
             </div>
           </div>
           {error && <div className="inline-alert error compact"><Info size={14} /><div><span>{error}</span></div></div>}
@@ -749,8 +753,10 @@ function ReplyDrawer({ chatId, chatName, onClose }: { chatId: string; chatName: 
               {result.drafts.map((d, i) => (
                 <article className="draft-card" key={i}>
                   <div className="draft-top"><span>回复 {i + 1}</span><span>{result.tone}</span></div>
+                  {d.angle && <div className="draft-angle"><Lightbulb size={12} /> 思路：{d.angle}</div>}
                   <p>{d.text}</p>
                   {d.rationale && <small>{d.rationale}</small>}
+                  {d.avoid && <small className="draft-avoid">注意：{d.avoid}</small>}
                   <button className="btn secondary small" onClick={() => copy(d.text, i)}>
                     {copied === i ? <Check size={13} /> : <Copy size={13} />} {copied === i ? '已复制' : '复制这条'}
                   </button>

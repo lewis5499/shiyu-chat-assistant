@@ -2,6 +2,8 @@ export interface DeepSeekConfig {
   baseUrl: string;
   model: string;
   apiKey: string;
+  provider?: 'deepseek' | 'ollama';
+  numCtx?: number;
   timeoutMs?: number;
   mask?: boolean;
 }
@@ -20,6 +22,13 @@ export function normalizeBaseUrl(baseUrl: string): string {
   base = base.replace(/\/chat\/completions$/i, '');
   if (!/^https?:\/\//i.test(base)) base = `https://${base}`;
   return base;
+}
+
+export function normalizeOllamaBaseUrl(baseUrl: string): string {
+  let base = (baseUrl || 'http://127.0.0.1:11434').trim().replace(/\/+$/, '');
+  base = base.replace(/\/api\/chat$/i, '').replace(/\/v1$/i, '');
+  if (!/^https?:\/\//i.test(base)) base = `http://${base}`;
+  return base.replace(/\/+$/, '') || 'http://127.0.0.1:11434';
 }
 
 export function maskSensitive(text: string): string {
@@ -63,7 +72,9 @@ async function requestCompletion(
   messages: ChatMessage[],
   json: boolean,
   temperature: number,
+  maxTokens?: number,
 ): Promise<{ content: string; usage?: ChatCompletionResponse['usage'] }> {
+  if (config.provider === 'ollama') return requestOllamaCompletion(config, messages, json, temperature, maxTokens);
   const base = normalizeBaseUrl(config.baseUrl);
   const model = config.model || 'deepseek-flash';
   const payload: Record<string, unknown> = {
@@ -76,7 +87,7 @@ async function requestCompletion(
     // deterministic structured extraction (the old deepseek-chat behavior).
     payload.thinking = { type: 'disabled' };
     payload.temperature = temperature;
-    payload.max_tokens = 4096;
+    payload.max_tokens = maxTokens ?? 4096;
     if (json) payload.response_format = { type: 'json_object' };
   } else if (model === 'deepseek-v4-pro') {
     // The official stronger model. Thinking is enabled by default; make it
@@ -88,7 +99,7 @@ async function requestCompletion(
   } else if (!/reasoner/i.test(model)) {
     // Custom models / OpenAI-compatible gateways: keep the previous behavior.
     payload.temperature = temperature;
-    payload.max_tokens = 4096;
+    payload.max_tokens = maxTokens ?? 4096;
     if (json) payload.response_format = { type: 'json_object' };
   }
   const controller = new AbortController();
@@ -108,7 +119,7 @@ async function requestCompletion(
       // Some OpenAI-compatible gateways do not accept response_format; retry once without it.
       if (json && res.status === 400 && /response_format|json_object/i.test(body)) {
         clearTimeout(timeout);
-        return requestCompletion(config, messages, false, temperature);
+        return requestCompletion(config, messages, false, temperature, maxTokens);
       }
       throw new DeepSeekError(explainError(res.status, body), res.status);
     }
@@ -137,6 +148,125 @@ async function requestCompletion(
   }
 }
 
+interface OllamaChatResponse {
+  message?: { role?: string; content?: string };
+  done_reason?: string;
+  prompt_eval_count?: number;
+  eval_count?: number;
+  error?: string;
+}
+
+function explainOllamaFailure(detail: string, model: string, base: string): string {
+  if (/not found|no such model|pull/i.test(detail)) {
+    return `Ollama 中没有模型「${model}」。请先在本机终端执行 ollama pull ${model}，或在设置里选择已安装的模型。`;
+  }
+  if (/out of memory|memory/i.test(detail)) {
+    return `本机 Ollama 内存不足，无法运行「${model}」。可以换一个更小的模型，或关闭其他占内存的程序后重试。`;
+  }
+  return `本机 Ollama 请求失败（${base}）：${detail.slice(0, 220) || '未知错误'}`;
+}
+
+async function requestOllamaCompletion(
+  config: DeepSeekConfig,
+  messages: ChatMessage[],
+  json: boolean,
+  temperature: number,
+  maxTokens?: number,
+): Promise<{ content: string; usage?: ChatCompletionResponse['usage'] }> {
+  const base = normalizeOllamaBaseUrl(config.baseUrl);
+  const model = (config.model || 'qwen3:8b').trim();
+  const payload: Record<string, unknown> = {
+    model,
+    messages,
+    stream: false,
+    // Disable chain-of-thought output for structured memory tasks when the
+    // chosen local model supports it; this keeps JSON responses fast.
+    think: false,
+    options: {
+      temperature,
+      num_ctx: config.numCtx ?? 32768,
+      ...(maxTokens ? { num_predict: maxTokens } : {}),
+    },
+  };
+  if (json) payload.format = 'json';
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), config.timeoutMs ?? 600_000);
+  try {
+    const res = await fetch(`${base}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    const body = await res.text();
+    let parsed: OllamaChatResponse = {};
+    try { parsed = JSON.parse(body) as OllamaChatResponse; } catch { /* handled below */ }
+    if (!res.ok) {
+      throw new DeepSeekError(explainOllamaFailure(parsed.error || body || `HTTP ${res.status}`, model, base), res.status);
+    }
+    if (parsed.error) throw new DeepSeekError(explainOllamaFailure(parsed.error, model, base));
+    const content = parsed.message?.content;
+    if (!content || !content.trim()) {
+      if (parsed.done_reason === 'length') {
+        throw new DeepSeekError('本机 Ollama 输出达到长度上限，没有返回完整内容；可以换用上下文更长的模型或重试。');
+      }
+      throw new DeepSeekError('本机 Ollama 没有返回有效内容，请确认模型已加载后重试。');
+    }
+    return {
+      content,
+      usage: {
+        prompt_tokens: parsed.prompt_eval_count,
+        completion_tokens: parsed.eval_count,
+        total_tokens: (parsed.prompt_eval_count || 0) + (parsed.eval_count || 0),
+      },
+    };
+  } catch (err) {
+    if (err instanceof DeepSeekError) throw err;
+    if (err instanceof Error && (err.name === 'AbortError' || /abort|timeout/i.test(err.message))) {
+      throw new DeepSeekError('本机 Ollama 响应超时（本地模型可能仍在加载或运行较慢）。请稍等后重试，或在设置里换一个更小的模型。');
+    }
+    throw new DeepSeekError(`无法连接本机 Ollama（${base}）。请确认 Ollama 正在运行（终端可执行 ollama serve，或打开 Ollama 应用），并检查地址与模型名。${err instanceof Error ? `（${err.message}）` : ''}`);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export async function fetchOllamaModels(baseUrl: string): Promise<{ ok: boolean; models: string[]; message: string }> {
+  const base = normalizeOllamaBaseUrl(baseUrl);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12_000);
+  try {
+    const res = await fetch(`${base}/api/tags`, { signal: controller.signal });
+    const body = await res.text();
+    let parsed: { models?: { name?: string }[]; error?: string } = {};
+    try { parsed = JSON.parse(body) as typeof parsed; } catch { /* handled below */ }
+    if (!res.ok) return { ok: false, models: [], message: parsed.error || `Ollama 返回 ${res.status}` };
+    const models = (parsed.models || []).map((item) => item.name || '').filter(Boolean);
+    return { ok: true, models, message: models.length ? `本机已有 ${models.length} 个 Ollama 模型。` : 'Ollama 已连接，但还没有模型；请先执行 ollama pull qwen3:8b。' };
+  } catch (err) {
+    const aborted = err instanceof Error && (err.name === 'AbortError' || /abort|timeout/i.test(err.message));
+    return { ok: false, models: [], message: aborted ? '读取 Ollama 模型超时，请确认本机 Ollama 正在运行。' : `无法连接本机 Ollama（${base}）：${err instanceof Error ? err.message : '网络错误'}` };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export async function testOllamaConnection(
+  config: { baseUrl: string; model: string },
+): Promise<{ ok: boolean; message: string; latencyMs?: number }> {
+  const started = Date.now();
+  const base = normalizeOllamaBaseUrl(config.baseUrl);
+  const model = (config.model || '').trim();
+  if (!model) return { ok: false, message: '请先填写 Ollama 模型名，例如 qwen3:8b。' };
+  const result = await fetchOllamaModels(base);
+  if (!result.ok) return { ok: false, message: result.message };
+  const found = result.models.some((name) => name === model || name === `${model}:latest` || name.replace(/:latest$/, '') === model.replace(/:latest$/, ''));
+  if (!found) {
+    return { ok: false, message: `Ollama 已连接，但没有找到模型「${model}」。本机已有：${result.models.join('、') || '（无）'}。请先 ollama pull ${model}，或在设置里选择已有模型。` };
+  }
+  return { ok: true, message: `连接成功：本机 Ollama 可用，模型「${model}」已安装。`, latencyMs: Date.now() - started };
+}
+
 export function parseJsonObject<T>(raw: string): T {
   let text = raw.trim();
   text = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
@@ -160,7 +290,7 @@ export async function chatJSON<T>(
   config: DeepSeekConfig,
   system: string,
   user: string,
-  opts: { temperature?: number } = {},
+  opts: { temperature?: number; maxTokens?: number } = {},
 ): Promise<T> {
   const { content } = await requestCompletion(
     config,
@@ -170,6 +300,7 @@ export async function chatJSON<T>(
     ],
     true,
     opts.temperature ?? 0.25,
+    opts.maxTokens,
   );
   return parseJsonObject<T>(content);
 }

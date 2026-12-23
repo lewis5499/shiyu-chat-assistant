@@ -20,7 +20,9 @@ import { pathToFileURL } from 'node:url';
 import type {
   ArchiveOptions,
   AskRequest,
-  ChatCorrectionRequest,
+  ChatCorrectionChatRequest,
+  ChatMemoryMapExpandRequest,
+  ChatMemoryMapRequest,
   ChatSummaryRequest,
   ImportCommitRequest,
   QAEntry,
@@ -41,11 +43,16 @@ import {
 } from './reporting';
 import {
   askDeepSeek,
+  correctDeepSeekChatSummaryInWorkspace,
   generateDeepSeekChatSummaryInWorkspace,
   generateDeepSeekSummaryInWorkspace,
   suggestRepliesDeepSeek,
 } from './intelligence';
-import { chatJSON, DeepSeekConfig, maskSensitive, testDeepSeekConnection } from './deepseek';
+import {
+  expandDeepSeekChatMemoryMapNodeInWorkspace,
+  generateDeepSeekChatMemoryMapInWorkspace,
+} from './memoryMapAI';
+import { chatJSON, DeepSeekConfig, fetchOllamaModels, maskSensitive, testDeepSeekConnection, testOllamaConnection } from './deepseek';
 import { localAnswer, retrieveMessages } from './engine/retrieval';
 import { buildArchive } from './archive';
 import {
@@ -61,8 +68,8 @@ import {
   mergeWechatUpdatesIntoWorkspace,
   prepareWechatLocalImport,
 } from './wechatLocal';
-import { applyChatCorrection } from './corrections';
 import { formatFullDateTime } from '../shared/periods';
+import { generateDeepSeekSelfPortraitInWorkspace } from './selfPortraitAI';
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -106,10 +113,22 @@ function resourcePath(...parts: string[]): string {
 }
 
 function aiConfig(): DeepSeekConfig | null {
+  const p = store.getPublicSettings();
+  if (p.provider === 'ollama') {
+    return {
+      provider: 'ollama',
+      baseUrl: p.ollamaBaseUrl,
+      model: p.ollamaModel,
+      apiKey: '',
+      mask: p.maskBeforeSend,
+      timeoutMs: 600_000,
+      numCtx: 32768,
+    };
+  }
   const key = store.getApiKey();
   if (!key) return null;
-  const p = store.getPublicSettings();
   return {
+    provider: 'deepseek',
     baseUrl: p.baseUrl,
     model: p.model,
     apiKey: key,
@@ -302,11 +321,52 @@ function registerIpc(): void {
     return result;
   });
 
-  registerWorkspaceHandler('chat:apply-correction', async (req: ChatCorrectionRequest) => {
+  registerWorkspaceHandler('chat:correct-summary', async (req: ChatCorrectionChatRequest) => {
     const ws = store.getWorkspace();
-    applyChatCorrection(ws, req, Date.now());
+    const config = aiConfig();
+    if (!config) throw new Error('纠偏对话需要先配置 DeepSeek API Key。');
+    const result = await correctDeepSeekChatSummaryInWorkspace(ws, req.chatId, req.message, config, { now: Date.now() });
+    if (store.getWorkspace() !== ws) {
+      throw new Error('等待纠偏期间聊天数据发生了变化，这次纠偏没有保存，请重新发送反馈。');
+    }
     store.save();
-    return ws;
+    return { workspace: store.getWorkspace(), digest: result.digest, context: result.context, reply: result.reply };
+  });
+
+  registerWorkspaceHandler('chat:generate-memory-map', async (req: ChatMemoryMapRequest) => {
+    const ws = store.getWorkspace();
+    const config = aiConfig();
+    if (!config) throw new Error('生成记忆导图需要先配置 DeepSeek API Key。');
+    await generateDeepSeekChatMemoryMapInWorkspace(ws, req.chatId, config, { now: Date.now() });
+    if (store.getWorkspace() !== ws) {
+      throw new Error('等待导图期间聊天数据发生了变化，这次导图没有保存，请重新生成。');
+    }
+    store.save();
+    return store.getWorkspace();
+  });
+
+  registerWorkspaceHandler('chat:expand-memory-map-node', async (req: ChatMemoryMapExpandRequest) => {
+    const ws = store.getWorkspace();
+    const config = aiConfig();
+    if (!config) throw new Error('展开导图节点需要先配置 DeepSeek API Key。');
+    await expandDeepSeekChatMemoryMapNodeInWorkspace(ws, req.chatId, req.nodeId, config, { now: Date.now() });
+    if (store.getWorkspace() !== ws) {
+      throw new Error('等待展开期间聊天数据发生了变化，这次展开没有保存，请重试。');
+    }
+    store.save();
+    return store.getWorkspace();
+  });
+
+  registerWorkspaceHandler('growth:generate-portrait', async () => {
+    const ws = store.getWorkspace();
+    const config = aiConfig();
+    if (!config) throw new Error('生成自我画像需要先配置 DeepSeek API Key，或切换为本机 Ollama。');
+    await generateDeepSeekSelfPortraitInWorkspace(ws, config, { now: Date.now() });
+    if (store.getWorkspace() !== ws) {
+      throw new Error('等待期间聊天数据发生了变化，这次自我画像没有保存，请重新生成。');
+    }
+    store.save();
+    return store.getWorkspace();
   });
 
   registerWorkspaceHandler('ask:send', async (req: AskRequest) => {
@@ -571,23 +631,42 @@ function registerIpc(): void {
   });
 
   registerHandler('settings:save', async (req: {
+    provider?: 'deepseek' | 'ollama';
     baseUrl: string;
     model: string;
+    ollamaBaseUrl?: string;
+    ollamaModel?: string;
     maskBeforeSend: boolean;
     apiKey?: string;
     clearKey?: boolean;
   }) => {
-    if (!/^https?:\/\//i.test(req.baseUrl.trim())) throw new Error('Base URL 需要以 https:// 或 http:// 开头。');
-    if (!req.model.trim()) throw new Error('请填写模型名称。');
-    const settings = store.updateSettings(req);
+    const provider = req.provider === 'ollama' ? 'ollama' : 'deepseek';
+    if (provider === 'ollama') {
+      if (!/^https?:\/\//i.test((req.ollamaBaseUrl || '').trim())) throw new Error('Ollama 地址需要以 http:// 或 https:// 开头。');
+      if (!(req.ollamaModel || '').trim()) throw new Error('请填写 Ollama 模型名，例如 qwen3:8b。');
+    } else {
+      if (!/^https?:\/\//i.test(req.baseUrl.trim())) throw new Error('Base URL 需要以 https:// 或 http:// 开头。');
+      if (!req.model.trim()) throw new Error('请填写模型名称。');
+    }
+    const settings = store.updateSettings({ ...req, provider });
     return { settings, ok: true, message: '设置已保存到本机。' };
   });
 
   registerHandler('settings:test', async () => {
-    const key = store.getApiKey();
     const p = store.getPublicSettings();
+    if (p.provider === 'ollama') {
+      return testOllamaConnection({ baseUrl: p.ollamaBaseUrl, model: p.ollamaModel });
+    }
+    const key = store.getApiKey();
     if (!key) return { ok: false, message: '尚未保存 API Key。请先粘贴 DeepSeek API Key 并保存。' };
     return testDeepSeekConnection({ baseUrl: p.baseUrl, model: p.model, apiKey: key });
+  });
+
+  registerHandler('ollama:list-models', async (req?: { baseUrl?: string }) => {
+    const p = store.getPublicSettings();
+    const url = (req?.baseUrl || p.ollamaBaseUrl || 'http://127.0.0.1:11434').trim();
+    if (!/^https?:\/\//i.test(url)) throw new Error('Ollama 地址需要以 http:// 或 https:// 开头。');
+    return fetchOllamaModels(url);
   });
 
   registerHandler('workspace:reset-demo', () => {
@@ -667,16 +746,33 @@ function registerIpc(): void {
   });
 
   registerHandler('window:set-theme', (theme: string) => {
+    // Custom traffic-light controls and the rounded shell follow CSS theme tokens.
+    void theme;
+  });
+
+  registerHandler('window:minimize', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.minimize();
+  });
+
+  registerHandler('window:toggle-maximize', () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    const dark = theme === 'dark';
-    if (process.platform === 'win32') {
-      mainWindow.setTitleBarOverlay({
-        color: dark ? '#0e1521' : '#EEF2F7',
-        symbolColor: dark ? '#dbe5f1' : '#344760',
-        height: 46,
-      });
-    }
-    mainWindow.setBackgroundColor(dark ? '#0c121c' : '#F2F5F9');
+    if (mainWindow.isMaximized()) mainWindow.unmaximize();
+    else mainWindow.maximize();
+  });
+
+  registerHandler('window:close', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
+  });
+
+  registerHandler('window:state', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return { maximized: false, fullscreen: false, minimized: false, visible: false, tray: !!tray };
+    return {
+      maximized: mainWindow.isMaximized(),
+      fullscreen: mainWindow.isFullScreen(),
+      minimized: mainWindow.isMinimized(),
+      visible: mainWindow.isVisible(),
+      tray: !!tray,
+    };
   });
 }
 
@@ -861,22 +957,19 @@ function createTray(): void {
 }
 
 function createWindow(): void {
-  const isMac = process.platform === 'darwin';
   const win = new BrowserWindow({
     width: 1480,
     height: 940,
     minWidth: 1180,
     minHeight: 760,
     show: false,
-    backgroundColor: '#F2F5F9',
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    hasShadow: true,
+    roundedCorners: true,
     title: '拾语 · 聊天工作台',
     icon: app.isPackaged ? resourcePath('icon.png') : getAppPath('build', 'icon.png'),
-    ...(isMac
-      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 15 } }
-      : {
-          titleBarStyle: 'hidden' as const,
-          titleBarOverlay: { color: '#EEF2F7', symbolColor: '#344760', height: 46 },
-        }),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,

@@ -93,7 +93,9 @@ async function main() {
     return { chats: ws.chats.length, messages: ws.messages.length, demo: ws.demo, demoExplicit: ws.demoExplicit, badge: [...document.querySelectorAll('.demo-badge')].map((el) => el.textContent) };
   });
   console.log('after explicit sample import:', JSON.stringify(loaded));
-  if (loaded.messages !== 515 || loaded.chats !== 8 || loaded.demo !== true || loaded.demoExplicit !== true) throw new Error('explicit sample import failed');
+  // The sample dataset is generated relative to "now" (today's messages depend
+  // on the current hour), so its message count varies slightly around ~500.
+  if (loaded.messages < 400 || loaded.messages > 700 || loaded.chats !== 8 || loaded.demo !== true || loaded.demoExplicit !== true) throw new Error('explicit sample import failed');
   await page.screenshot({ path: path.join(shotsDir, '08-sample-loaded.png') });
 
   await page.reload({ waitUntil: 'domcontentloaded' });
@@ -101,7 +103,7 @@ async function main() {
   await page.waitForTimeout(900);
   const persisted = await page.evaluate(async () => (await window.shiyu.getWorkspace()).messages.length);
   console.log('sample messages after reload:', persisted);
-  if (persisted !== 515) throw new Error('explicit sample did not persist');
+  if (persisted !== loaded.messages) throw new Error('explicit sample did not persist');
   console.log('final errors:', JSON.stringify(errors));
   await browser.close();
   try { process.kill(child.pid); } catch { /* ignore */ }
