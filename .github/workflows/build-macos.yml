@@ -11,12 +11,6 @@ jobs:
     runs-on: macos-15-intel
     permissions:
       contents: read
-    env:
-      CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
-      CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
-      APPLE_ID: ${{ secrets.APPLE_ID }}
-      APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,6 +20,23 @@ jobs:
       - run: npm ci --legacy-peer-deps
       - run: npm test
       - run: npm run build
+      - name: Prepare optional Apple signing credentials
+        env:
+          IN_MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          IN_MAC_CSC_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          IN_APPLE_ID: ${{ secrets.APPLE_ID }}
+          IN_APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          IN_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$IN_MAC_CSC_LINK" ]; then
+            echo "CSC_LINK=$IN_MAC_CSC_LINK" >> "$GITHUB_ENV"
+            echo "CSC_KEY_PASSWORD=$IN_MAC_CSC_PASSWORD" >> "$GITHUB_ENV"
+          fi
+          if [ -n "$IN_APPLE_ID" ]; then
+            echo "APPLE_ID=$IN_APPLE_ID" >> "$GITHUB_ENV"
+            echo "APPLE_APP_SPECIFIC_PASSWORD=$IN_APPLE_APP_SPECIFIC_PASSWORD" >> "$GITHUB_ENV"
+            echo "APPLE_TEAM_ID=$IN_APPLE_TEAM_ID" >> "$GITHUB_ENV"
+          fi
       - name: Build universal DMG and ZIP
         run: npx electron-builder --mac --universal
       - run: node scripts/package-mac.mjs
