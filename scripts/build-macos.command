@@ -21,7 +21,7 @@ if (( NODE_MAJOR < 22 )); then
 fi
 
 echo "==> 安装依赖"
-npm ci
+npm ci --legacy-peer-deps
 echo "==> 运行测试"
 npm test
 echo "==> 构建 macOS 通用安装包（Intel + Apple Silicon）"
