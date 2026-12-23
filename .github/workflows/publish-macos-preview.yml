@@ -38,10 +38,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release create "$RELEASE_TAG" \
+          if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
               --title "拾语 1.0.0 macOS 测试包（未签名）" \
               --notes "Universal DMG built on GitHub Actions (macos-15-intel). Unsigned and not notarized: on first open use right-click → Open. File import, summaries, Q&A, export, tray and auto-backup are supported; direct Windows-WeChat local DB import and auto-sync are not available on macOS. Please report Mac model/macOS version/build errors."
           fi
-          gh release upload "$RELEASE_TAG" artifacts/* --clobber
+          gh release upload "$RELEASE_TAG" artifacts/* --clobber --repo "$GITHUB_REPOSITORY"
