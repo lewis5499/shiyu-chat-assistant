@@ -1,0 +1,47 @@
+name: Publish macOS preview build
+
+# Copies an existing macOS build artifact to a GitHub Release so it can be
+# downloaded without signing in to GitHub. The installer is unsigned.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Actions run id containing the ShiYu-macOS artifact
+        required: true
+      artifact_name:
+        description: Artifact name to copy
+        required: true
+        default: ShiYu-macOS
+      release_tag:
+        description: Release tag to create or update
+        required: true
+        default: v1.0.0-mac-unsigned
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact_name }}
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifacts
+      - name: Show downloaded files
+        run: ls -lh artifacts
+      - name: Create or update preview release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" \
+              --target "$GITHUB_SHA" \
+              --title "拾语 1.0.0 macOS 测试包（未签名）" \
+              --notes "Universal DMG built on GitHub Actions (macos-15-intel). Unsigned and not notarized: on first open use right-click → Open. File import, summaries, Q&A, export, tray and auto-backup are supported; direct Windows-WeChat local DB import and auto-sync are not available on macOS. Please report Mac model/macOS version/build errors."
+          fi
+          gh release upload "$RELEASE_TAG" artifacts/* --clobber
