@@ -78,6 +78,17 @@ describe('store durability', () => {
     expect(fs.readdirSync(dataDir).some((name) => name.endsWith('.tmp'))).toBe(false);
   });
 
+  it('refreshes the automatic backup after every save', () => {
+    const dataDir = path.join(tempDir('shiyu-auto-backup-'), 'data');
+    const store = new AppStore({ dataDir, demoMediaSourceDir: DEMO_MEDIA, now: FIXED_NOW });
+    store.init();
+    store.getWorkspace().selfName = '自动备份标记';
+    store.save();
+    const backup = JSON.parse(fs.readFileSync(store.workspaceBackupPath, 'utf8'));
+    expect(backup.selfName).toBe('自动备份标记');
+    expect(backup.updatedAt).toBe(store.getWorkspace().updatedAt);
+  });
+
   it('starts empty and only loads sample data after an explicit request', () => {
     const dataDir = path.join(tempDir('shiyu-empty-start-'), 'data');
     const make = () => new AppStore({ dataDir, demoMediaSourceDir: DEMO_MEDIA, now: FIXED_NOW });

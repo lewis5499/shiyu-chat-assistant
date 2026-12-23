@@ -21,6 +21,7 @@ import { AppContext, type AppContextValue, type NavOptions, type Page, type Repo
 import { cx } from './components';
 import Sidebar from './layout/Sidebar';
 import ImportModal from './modals/ImportModal';
+import WechatImportModal from './modals/WechatImportModal';
 import EvidenceModal from './modals/EvidenceModal';
 import Dashboard from './pages/Dashboard';
 import Reports from './pages/Reports';
@@ -76,6 +77,7 @@ export default function App() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [evidenceId, setEvidenceId] = useState<string | null>(null);
   const [importPreview, setImportPreview] = useState<ImportPreview | null>(null);
+  const [wechatPickerOpen, setWechatPickerOpen] = useState(false);
   const [importing, setImporting] = useState(false);
   const [fatal, setFatal] = useState('');
   const [loading, setLoading] = useState(true);
@@ -83,6 +85,7 @@ export default function App() {
   const toastSeq = useRef(0);
   const toastTimers = useRef<number[]>([]);
   const importingRef = useRef(false);
+  const syncToastAt = useRef(0);
 
   const toast = useCallback((message: string, kind: 'success' | 'error' | 'info' = 'info') => {
     const id = ++toastSeq.current;
@@ -98,9 +101,25 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.platform = window.shiyu.platform;
     try { localStorage.setItem('shiyu:theme', theme); } catch { /* ignore */ }
     void window.shiyu.setWindowTheme(theme).catch(() => { /* main window may be closing */ });
   }, [theme]);
+
+  useEffect(() => {
+    window.shiyu.onWorkspaceChanged((payload) => {
+      setWorkspace(payload.workspace);
+      if (payload.added > 0) {
+        const now = Date.now();
+        if (now - syncToastAt.current > 8000) {
+          syncToastAt.current = now;
+          toast(`已自动同步 ${payload.added} 条微信新消息，并保存了备份。`, 'success');
+        }
+      }
+      setActiveChatId((prev) => prev && payload.workspace.chats.some((chat) => chat.id === prev) ? prev : payload.workspace.chats[0]?.id || '');
+    });
+    return () => window.shiyu.offWorkspaceChanged();
+  }, [toast]);
 
   const loadBootstrap = useCallback(async () => {
     try {
@@ -175,7 +194,14 @@ export default function App() {
     }
   }, [toast]);
   const openImport = useCallback(() => { void runImport('file'); }, [runImport]);
-  const openWechatImport = useCallback(() => { void runImport('wechat'); }, [runImport]);
+  const openWechatImport = useCallback(() => {
+    if (importingRef.current) return;
+    if (window.shiyu.platform !== 'win32') {
+      toast('Mac 版暂不支持直接读取微信本机数据库，请用「选择文件」导入已导出的记录。', 'info');
+      return;
+    }
+    setWechatPickerOpen(true);
+  }, [toast]);
 
   const ctxValue: AppContextValue | null = useMemo(() => {
     if (!workspace || !settings || !boot) return null;
@@ -309,6 +335,14 @@ export default function App() {
           setImportPreview(null);
           if (chatId) navigate('chats', { chatId });
           else navigate('dashboard');
+        }}
+      />
+      <WechatImportModal
+        open={wechatPickerOpen}
+        onClose={() => setWechatPickerOpen(false)}
+        onPreview={(preview) => {
+          setWechatPickerOpen(false);
+          setImportPreview(preview);
         }}
       />
 

@@ -69,6 +69,7 @@ type ChatTab = 'timeline' | 'memory' | 'insights';
 export default function Chats() {
   const app = useApp();
   const { workspace, activeChatId, focusMessageId, refresh, toast, navigate, openEvidence } = app;
+  const localWechat = window.shiyu.platform === 'win32';
   const [tab, setTab] = useState<ChatTab>('timeline');
   const [busy, setBusy] = useState(false);
   const [replyOpen, setReplyOpen] = useState(false);
@@ -100,10 +101,10 @@ export default function Chats() {
         <div className="page-head">
           <div><h1>聊天记录</h1></div>
         </div>
-        <div className="page-body"><div className="card"><EmptyState icon={<MessageCircle size={24} />} title="还没有聊天记录" description="从本机微信读取，或导入 QQ、微信等工具导出的聊天记录后，就能在左侧看到所有聊天。" action={
+        <div className="page-body"><div className="card"><EmptyState icon={<MessageCircle size={24} />} title="还没有聊天记录" description={`${localWechat ? '从本机微信读取，或' : ''}导入 QQ、微信等工具导出的聊天记录后，就能在左侧看到所有聊天。`} action={
           <div className="import-card-actions">
-            <button className="btn primary" onClick={app.openWechatImport} disabled={app.importing}><MessageCircle size={15} /> 从本机微信读取</button>
-            <button className="btn secondary" onClick={app.openImport} disabled={app.importing}><MessageCircle size={15} /> 选择文件</button>
+            {localWechat && <button className="btn primary" onClick={app.openWechatImport} disabled={app.importing}><MessageCircle size={15} /> 从本机微信读取</button>}
+            <button className={cx('btn', localWechat ? 'secondary' : 'primary')} onClick={app.openImport} disabled={app.importing}><MessageCircle size={15} /> 选择文件</button>
             <button
               className="btn secondary"
               disabled={app.importing}

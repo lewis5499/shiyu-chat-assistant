@@ -4,7 +4,10 @@ import type { ShiYuAPI } from '../shared/types';
 const invoke = <T>(channel: string, ...args: unknown[]): Promise<T> =>
   ipcRenderer.invoke(channel, ...args) as Promise<T>;
 
+let workspaceChangedListener: ((event: unknown, payload: any) => void) | null = null;
+
 const api: ShiYuAPI = {
+  platform: process.platform,
   bootstrap: () => invoke('app:bootstrap'),
   getWorkspace: () => invoke('workspace:get'),
   generateSummary: (req) => invoke('summary:generate', req),
@@ -17,7 +20,20 @@ const api: ShiYuAPI = {
   exportReportText: (req) => invoke('report:exportText', req),
   revealPath: (p) => invoke('path:reveal', p),
   openExternal: (url) => invoke('shell:openExternal', url),
-  pickImportFile: (source) => invoke('import:pick', source),
+  pickImportFile: (source, options) => invoke('import:pick', source, options),
+  listWechatChats: () => invoke('wechat:list-chats'),
+  setWechatSyncEnabled: (enabled) => invoke('wechat:set-sync', enabled),
+  onWorkspaceChanged: (callback) => {
+    if (workspaceChangedListener) ipcRenderer.removeListener('workspace:changed', workspaceChangedListener as any);
+    workspaceChangedListener = (_event, payload) => callback(payload);
+    ipcRenderer.on('workspace:changed', workspaceChangedListener as any);
+  },
+  offWorkspaceChanged: () => {
+    if (workspaceChangedListener) {
+      ipcRenderer.removeListener('workspace:changed', workspaceChangedListener as any);
+      workspaceChangedListener = null;
+    }
+  },
   commitImport: (req) => invoke('import:commit', req),
   cancelImport: (req) => invoke('import:cancel', req),
   saveSettings: (req) => invoke('settings:save', req),

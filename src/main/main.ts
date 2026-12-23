@@ -4,10 +4,13 @@ import {
   dialog,
   ipcMain,
   Menu,
+  nativeImage,
   net,
   protocol,
   safeStorage,
   shell,
+  Tray,
+  type MenuItemConstructorOptions,
 } from 'electron';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -23,6 +26,7 @@ import type {
   ReplyRequest,
   SummaryRequest,
   TaskStatus,
+  WechatImportRequest,
   Workspace,
   WorkspaceBackup,
 } from '../shared/types';
@@ -49,7 +53,13 @@ import {
   ParsedImport,
   previewFromParsed,
 } from './importer';
-import { prepareWechatLocalImport } from './wechatLocal';
+import {
+  clearWechatKeyCache,
+  fetchWechatUpdates,
+  listWechatChats,
+  mergeWechatUpdatesIntoWorkspace,
+  prepareWechatLocalImport,
+} from './wechatLocal';
 import { formatFullDateTime } from '../shared/periods';
 
 protocol.registerSchemesAsPrivileged([
@@ -69,7 +79,12 @@ const isDev = !!process.env.VITE_DEV_SERVER_URL;
 let mainWindow: BrowserWindow | null = null;
 let store: AppStore;
 let rendererRecoveryAt = 0;
-const pendingImports = new Map<string, { parsed: ParsedImport; filePath: string; createdAt: number }>();
+const pendingImports = new Map<string, {
+  parsed: ParsedImport;
+  filePath: string;
+  createdAt: number;
+  wechat?: { dbDir: string; accountName: string; chatUsernames: string[]; signatures: Record<string, string> };
+}>();
 let wechatImportRunning = false;
 
 // Keep Electron's Chromium profile in an ASCII path. In addition to being stable across
@@ -400,15 +415,44 @@ function registerIpc(): void {
     if (err) throw new Error(`无法打开附件：${err}`);
   });
 
-  registerHandler('import:pick', async (source?: 'file' | 'wechat') => {
+  registerHandler('import:pick', async (source?: 'file' | 'wechat', options?: WechatImportRequest) => {
     if (source === 'wechat') {
       if (wechatImportRunning) throw new Error('正在读取本机微信数据库，请稍等片刻。');
       wechatImportRunning = true;
       try {
         const days = Math.max(1, Math.min(3650, Number(process.env.SHIYU_WECHAT_DAYS) || 30));
-        const prepared = await prepareWechatLocalImport(store.getWorkspace(), { days });
+        let startMs: number | undefined;
+        let endMs: number | undefined;
+        let chatUsernames: string[] | undefined;
+        if (options && typeof options === 'object') {
+          if (options.startMs !== undefined) {
+            if (!Number.isFinite(options.startMs) || options.startMs < 0) throw new Error('开始时间不正确，请重新选择。');
+            startMs = options.startMs;
+          }
+          if (options.endMs !== undefined) {
+            if (!Number.isFinite(options.endMs) || options.endMs < 0) throw new Error('结束时间不正确，请重新选择。');
+            endMs = options.endMs;
+          }
+          if (startMs !== undefined && endMs !== undefined && startMs > endMs) throw new Error('开始时间不能晚于结束时间。');
+          if (options.chatUsernames !== undefined) {
+            if (!Array.isArray(options.chatUsernames) || options.chatUsernames.some((name) => typeof name !== 'string')) throw new Error('聊天选择不正确，请重新选择。');
+            if (options.chatUsernames.length === 0) throw new Error('请至少选择一个聊天。');
+            chatUsernames = [...new Set(options.chatUsernames)];
+          }
+        }
+        const prepared = await prepareWechatLocalImport(store.getWorkspace(), { days, startMs, endMs, chatUsernames });
         const token = randomUUID();
-        pendingImports.set(token, { parsed: prepared.parsed, filePath: '', createdAt: Date.now() });
+        pendingImports.set(token, {
+          parsed: prepared.parsed,
+          filePath: '',
+          createdAt: Date.now(),
+          wechat: {
+            dbDir: prepared.dbDir,
+            accountName: prepared.accountName,
+            chatUsernames: prepared.parsed.chats.map((chat) => chat.sourceUsername).filter((name): name is string => !!name),
+            signatures: prepared.signatures,
+          },
+        });
         for (const [key, value] of pendingImports) if (Date.now() - value.createdAt > 30 * 60_000) pendingImports.delete(key);
         const preview = previewFromParsed(prepared.parsed, store.getWorkspace(), token);
         preview.sourceKind = 'wechat-local';
@@ -450,7 +494,8 @@ function registerIpc(): void {
     }
     if (!req.selfSenderId) throw new Error('请选择“哪一位是你”，以便正确区分本人发言。');
     const senderExists = pending.parsed.chats.some((chat) => chat.messages.some((m) => m.senderId === req.selfSenderId));
-    if (!senderExists) throw new Error('你在预览中选择的本人身份不在这个文件里，请重新选择文件。');
+    const knownWechatSelf = pending.parsed.sourceKind === 'wechat-local' && pending.parsed.suggestedSelfId === req.selfSenderId;
+    if (!senderExists && !knownWechatSelf) throw new Error('你在预览中选择的本人身份不在这个文件里，请重新选择文件。');
     const now = Date.now();
     const response = (result: ReturnType<typeof commitParsedImport>) => ({
       importedMessages: result.importedMessages,
@@ -468,16 +513,33 @@ function registerIpc(): void {
     let result: ReturnType<typeof commitParsedImport> | undefined;
     try {
       const draft = structuredClone(store.getWorkspace());
+      const previousSync = draft.wechatSync;
       result = commitParsedImport(draft, stagingMediaDir, pending.parsed, {
         selfSenderId: req.selfSenderId,
         replaceDemo: req.replaceDemo,
         now,
       });
+      if (pending.wechat) {
+        const selected = pending.wechat.chatUsernames;
+        const reuse = !req.replaceDemo && previousSync?.enabled && previousSync.dbDir === pending.wechat.dbDir;
+        result.workspace.wechatSync = {
+          enabled: true,
+          dbDir: pending.wechat.dbDir,
+          accountName: pending.wechat.accountName,
+          chatUsernames: [...new Set([...(reuse ? previousSync!.chatUsernames : []), ...selected])],
+          cursorMs: reuse ? previousSync!.cursorMs : now - 120_000,
+          lastSyncAt: now,
+          signatures: pending.wechat.signatures,
+        };
+      } else if (req.replaceDemo) {
+        delete result.workspace.wechatSync;
+      }
       copiedTargets = copyImportMediaToLive(stagingMediaDir, store.mediaDir);
       store.replaceWorkspace(result.workspace);
       if (req.replaceDemo) {
         try { cleanupUnreferencedMedia(store.getWorkspace(), store.mediaDir); } catch { /* old files can be cleaned later */ }
       }
+      restartWechatAutoSync();
     } catch (error) {
       for (const target of copiedTargets) { try { fs.rmSync(target, { force: true }); } catch { /* best effort */ } }
       throw error;
@@ -515,11 +577,28 @@ function registerIpc(): void {
   registerHandler('workspace:reset-demo', () => {
     const ws = store.resetDemo();
     store.save();
+    restartWechatAutoSync();
     return ws;
   });
 
   registerHandler('workspace:clear', () => {
     const ws = store.clearAll();
+    restartWechatAutoSync();
+    return ws;
+  });
+
+  registerHandler('wechat:list-chats', async () => {
+    if (wechatImportRunning) throw new Error('正在读取微信数据库，请稍等片刻。');
+    return listWechatChats();
+  });
+
+  registerWorkspaceHandler('wechat:set-sync', async (enabled: boolean) => {
+    const ws = store.getWorkspace();
+    if (!ws.wechatSync) throw new Error('还没有导入过本机微信记录，无法开启自动同步。');
+    ws.wechatSync.enabled = !!enabled;
+    if (enabled) ws.wechatSync.lastError = undefined;
+    store.save();
+    restartWechatAutoSync();
     return ws;
   });
 
@@ -560,6 +639,7 @@ function registerIpc(): void {
     }
     try {
       const ws = store.replaceWorkspace(backup.workspace);
+      restartWechatAutoSync();
       return { canceled: false, workspace: ws };
     } catch {
       throw new Error('这个备份文件里的聊天数据不完整，无法恢复。当前数据没有改变，请换一个备份文件。');
@@ -573,16 +653,199 @@ function registerIpc(): void {
   registerHandler('window:set-theme', (theme: string) => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     const dark = theme === 'dark';
-    mainWindow.setTitleBarOverlay({
-      color: dark ? '#0e1521' : '#EEF2F7',
-      symbolColor: dark ? '#dbe5f1' : '#344760',
-      height: 46,
-    });
+    if (process.platform === 'win32') {
+      mainWindow.setTitleBarOverlay({
+        color: dark ? '#0e1521' : '#EEF2F7',
+        symbolColor: dark ? '#dbe5f1' : '#344760',
+        height: 46,
+      });
+    }
     mainWindow.setBackgroundColor(dark ? '#0c121c' : '#F2F5F9');
   });
 }
 
+/* ---------- WeChat incremental auto-sync ---------- */
+
+const WECHAT_SYNC_INTERVAL_MS = 5000;
+const WECHAT_SYNC_ERROR_DELAY_MS = 15000;
+let wechatSyncTimer: NodeJS.Timeout | null = null;
+let wechatSyncRunning = false;
+let wechatSyncEpoch = 0;
+
+function notifyWorkspaceChanged(added: number): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  try {
+    mainWindow.webContents.send('workspace:changed', {
+      workspace: store.getWorkspace(),
+      source: 'wechat-sync',
+      added,
+      at: Date.now(),
+    });
+  } catch { /* window may be navigating */ }
+}
+
+function stopWechatAutoSync(): void {
+  wechatSyncEpoch += 1;
+  if (wechatSyncTimer) {
+    clearTimeout(wechatSyncTimer);
+    wechatSyncTimer = null;
+  }
+}
+
+function scheduleWechatAutoSync(delay: number, epoch: number): void {
+  if (epoch !== wechatSyncEpoch) return;
+  if (wechatSyncTimer) clearTimeout(wechatSyncTimer);
+  wechatSyncTimer = setTimeout(() => {
+    wechatSyncTimer = null;
+    void runWechatAutoSyncTick(epoch);
+  }, delay);
+}
+
+/** Start (or restart) polling based on the current workspace sync configuration. */
+function restartWechatAutoSync(): void {
+  stopWechatAutoSync();
+  const ws = store.getWorkspace();
+  const sync = ws.wechatSync;
+  if (!sync?.enabled || sync.chatUsernames.length === 0) return;
+  if (!ws.chats.some((chat) => chat.sourceUsername)) return;
+  const epoch = wechatSyncEpoch;
+  scheduleWechatAutoSync(3500, epoch);
+}
+
+async function runWechatAutoSyncTick(epoch: number): Promise<void> {
+  if (epoch !== wechatSyncEpoch) return;
+  if (wechatSyncRunning) {
+    scheduleWechatAutoSync(2000, epoch);
+    return;
+  }
+  const initial = store.getWorkspace().wechatSync;
+  if (!initial?.enabled || initial.chatUsernames.length === 0) return;
+  wechatSyncRunning = true;
+  let delay = WECHAT_SYNC_INTERVAL_MS;
+  try {
+    await enqueueWorkspaceTask(async () => {
+      if (epoch !== wechatSyncEpoch) return;
+      const ws = store.getWorkspace();
+      const sync = ws.wechatSync;
+      if (!sync?.enabled) return;
+      let result;
+      try {
+        result = await fetchWechatUpdates({
+          dbDir: sync.dbDir,
+          accountName: sync.accountName,
+          chatUsernames: sync.chatUsernames,
+          cursorMs: sync.cursorMs,
+          signatures: sync.signatures,
+        });
+      } catch (error) {
+        // Keys are cached in memory; a failed read (WeChat restart/moved data)
+        // should force a fresh extraction on the next attempt.
+        clearWechatKeyCache();
+        throw error;
+      }
+      if (epoch !== wechatSyncEpoch) return;
+      const latest = store.getWorkspace();
+      const live = latest.wechatSync;
+      if (!live || !live.enabled || live.dbDir !== sync.dbDir) return;
+      live.signatures = result.signatures;
+      live.cursorMs = Math.max(live.cursorMs, result.cursorMs);
+      const parsed = result.parsed;
+      let added = 0;
+      if (parsed && result.messageCount > 0) {
+        added = mergeWechatUpdatesIntoWorkspace(latest, parsed.chats).added;
+      }
+      if (parsed) {
+        // Parsing succeeded; clear an old failure and persist the new snapshot.
+        if (added > 0) {
+          live.lastSyncAt = Date.now();
+          live.lastError = undefined;
+          store.save();
+          notifyWorkspaceChanged(added);
+        } else if (live.lastError) {
+          live.lastError = undefined;
+          store.save();
+          notifyWorkspaceChanged(0);
+        } else if (result.signatures !== sync.signatures || result.parsed) {
+          // Keep the new cursor/signatures in memory; the next real message
+          // will persist them together with its data.
+          live.cursorMs = Math.max(live.cursorMs, result.cursorMs);
+        }
+      }
+    });
+  } catch (error) {
+    delay = WECHAT_SYNC_ERROR_DELAY_MS;
+    await enqueueWorkspaceTask(async () => {
+      const ws = store.getWorkspace();
+      const sync = ws.wechatSync;
+      if (!sync?.enabled || epoch !== wechatSyncEpoch) return;
+      const message = errorMessage(error).slice(0, 240);
+      if (sync.lastError !== message) {
+        sync.lastError = message;
+        store.save();
+        notifyWorkspaceChanged(0);
+      }
+    }).catch(() => { /* best effort */ });
+  } finally {
+    wechatSyncRunning = false;
+    if (epoch === wechatSyncEpoch) scheduleWechatAutoSync(delay, epoch);
+  }
+}
+
+/* ---------- System tray ---------- */
+
+let tray: Tray | null = null;
+let isQuitting = false;
+
+function showMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  if (process.platform === 'darwin') {
+    try { app.dock?.show(); } catch { /* ignore */ }
+  } else {
+    mainWindow.setSkipTaskbar(false);
+  }
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function hideMainWindowToTray(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (!tray) return;
+  if (process.platform === 'darwin') {
+    try { app.dock?.hide(); } catch { /* ignore */ }
+  } else {
+    mainWindow.setSkipTaskbar(true);
+  }
+  mainWindow.hide();
+}
+
+function createTray(): void {
+  if (tray) return;
+  try {
+    const iconPath = app.isPackaged ? resourcePath('icon.png') : getAppPath('build', 'icon.png');
+    let icon = nativeImage.createFromPath(iconPath);
+    if (!icon.isEmpty()) icon = icon.resize({ width: 16, height: 16 });
+    tray = new Tray(icon);
+    tray.setToolTip('拾语 · 聊天工作台');
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: '显示拾语', click: () => showMainWindow() },
+      { label: '隐藏到托盘', click: () => hideMainWindowToTray() },
+      { type: 'separator' },
+      { label: '退出拾语', click: () => { isQuitting = true; app.quit(); } },
+    ]));
+    tray.on('click', () => showMainWindow());
+    tray.on('double-click', () => showMainWindow());
+  } catch (error) {
+    console.error('tray creation failed', error);
+    tray = null;
+  }
+}
+
 function createWindow(): void {
+  const isMac = process.platform === 'darwin';
   const win = new BrowserWindow({
     width: 1480,
     height: 940,
@@ -592,12 +855,12 @@ function createWindow(): void {
     backgroundColor: '#F2F5F9',
     title: '拾语 · 聊天工作台',
     icon: app.isPackaged ? resourcePath('icon.png') : getAppPath('build', 'icon.png'),
-    titleBarStyle: 'hidden',
-    titleBarOverlay: {
-      color: '#EEF2F7',
-      symbolColor: '#344760',
-      height: 46,
-    },
+    ...(isMac
+      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 15 } }
+      : {
+          titleBarStyle: 'hidden' as const,
+          titleBarOverlay: { color: '#EEF2F7', symbolColor: '#344760', height: 46 },
+        }),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -610,6 +873,13 @@ function createWindow(): void {
   mainWindow = win;
   win.once('ready-to-show', () => {
     win.show();
+  });
+  win.on('minimize', () => {
+    // Electron's minimize event cannot be cancelled; once it fires, hide the
+    // window and remove its taskbar button so it lives in the tray instead.
+    // The window (and WeChat auto-sync) stays alive; reopen from tray or by
+    // launching 拾语 a second time.
+    hideMainWindowToTray();
   });
   win.on('closed', () => {
     if (mainWindow === win) mainWindow = null;
@@ -651,21 +921,52 @@ function createWindow(): void {
   }
 }
 
+function setupApplicationMenu(): void {
+  if (process.platform !== 'darwin') {
+    Menu.setApplicationMenu(null);
+    return;
+  }
+  const template: MenuItemConstructorOptions[] = [
+    {
+      label: '拾语',
+      submenu: [
+        { role: 'about', label: '关于拾语' },
+        { type: 'separator' },
+        { role: 'hide', label: '隐藏拾语' },
+        { role: 'hideOthers', label: '隐藏其他' },
+        { role: 'unhide', label: '全部显示' },
+        { type: 'separator' },
+        { role: 'quit', label: '退出拾语' },
+      ],
+    },
+    {
+      label: '编辑',
+      submenu: [
+        { role: 'undo', label: '撤销' }, { role: 'redo', label: '重做' }, { type: 'separator' },
+        { role: 'cut', label: '剪切' }, { role: 'copy', label: '复制' }, { role: 'paste', label: '粘贴' },
+        { role: 'selectAll', label: '全选' },
+      ],
+    },
+    {
+      label: '窗口',
+      submenu: [{ role: 'minimize', label: '最小化' }, { role: 'zoom', label: '缩放' }, { role: 'front', label: '前置全部窗口' }],
+    },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
+    showMainWindow();
   });
 }
 
 app.whenReady().then(() => {
-  app.setAppUserModelId('com.shiyu.chatassistant');
-  Menu.setApplicationMenu(null);
+  if (process.platform === 'win32') app.setAppUserModelId('com.shiyu.chatassistant');
+  setupApplicationMenu();
   const dataDir = process.env.SHIYU_DATA_DIR || path.join(app.getPath('userData'), 'workspace');
   const demoSource = process.env.SHIYU_DEMO_MEDIA_DIR || resourcePath('demo-media');
   store = new AppStore({
@@ -687,9 +988,11 @@ app.whenReady().then(() => {
   setupProtocol();
   registerIpc();
   createWindow();
+  createTray();
+  restartWechatAutoSync();
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    showMainWindow();
   });
 }).catch((error) => {
   console.error('startup failed', error);
@@ -702,6 +1005,15 @@ app.whenReady().then(() => {
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
+});
+
+app.on('before-quit', () => {
+  isQuitting = true;
+  stopWechatAutoSync();
+  if (tray) {
+    try { tray.destroy(); } catch { /* ignore */ }
+    tray = null;
+  }
 });
 
 void chatJSON;

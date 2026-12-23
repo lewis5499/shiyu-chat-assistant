@@ -6,7 +6,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { zstdDecompressSync } from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
-import type { MessageType, Workspace } from '../shared/types';
+import type { MessageType, WechatChatInfo, WechatChatList, Workspace } from '../shared/types';
 import type { ParsedChat, ParsedImport, ParsedMessage } from './importer';
 
 const execFileAsync = promisify(execFile);
@@ -23,6 +23,11 @@ const MAX_TEXT = 6000;
 export interface WechatImportOptions {
   dbDir?: string;
   days?: number;
+  /** Explicit local-time millisecond bounds (override days). startMs 0 means all history. */
+  startMs?: number;
+  endMs?: number;
+  /** Only import these WeChat usernames (private contacts or @chatroom groups). */
+  chatUsernames?: string[];
   now?: number;
   python?: string;
   toolDir?: string;
@@ -34,9 +39,14 @@ export interface WechatImportResult {
   parsed: ParsedImport;
   days: number;
   dbDir: string;
+  accountName: string;
   selfUsername: string;
   messageCount: number;
   chatCount: number;
+  startMs: number;
+  endMs: number;
+  /** File snapshot taken before decrypting, used as the polling baseline. */
+  signatures: Record<string, string>;
 }
 
 interface KeyEntry {
@@ -159,6 +169,61 @@ export function listWechatDatabases(): WechatDatabaseLocation[] {
   return found.sort((a, b) => b.modifiedAt - a.modifiedAt);
 }
 
+function ignoredUsername(username: string): boolean {
+  if (!username) return true;
+  if (/^gh_/i.test(username)) return true;
+  if (/@openim$/i.test(username)) return true;
+  return ['brandsessionholder', 'weixin', 'floatbottle', 'fmessage', 'medianote', 'newsapp', 'notifymessage'].includes(username);
+}
+
+/**
+ * A cheap file signature used by auto-sync. New/changed WeChat message shards
+ * change the mtime/size, so polling can skip decrypting anything when idle.
+ */
+export function snapshotWechatSignatures(dbDir: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const remember = (rel: string) => {
+    try {
+      const stat = fs.statSync(path.join(dbDir, rel));
+      out[rel.split(path.sep).join('/')] = `${Math.floor(stat.mtimeMs)}:${stat.size}`;
+    } catch { /* deleted or unreadable */ }
+  };
+  try {
+    for (const file of fs.readdirSync(path.join(dbDir, 'message'))) {
+      if (isWechatDbaFile(file) || file === 'message_fts.db') remember(path.join('message', file));
+    }
+  } catch { /* ignore */ }
+  remember(path.join('contact', 'contact.db'));
+  return out;
+}
+
+const wechatKeyCache = new Map<string, { keys: Record<string, KeyEntry>; at: number }>();
+
+export function clearWechatKeyCache(): void {
+  wechatKeyCache.clear();
+}
+
+/** Extract the per-account WCDB keys once and keep them only in main-process memory. */
+async function getWechatKeys(dbDir: string, opts: WechatImportOptions, force = false): Promise<Record<string, KeyEntry>> {
+  const key = path.resolve(dbDir);
+  const cached = wechatKeyCache.get(key);
+  if (!force && cached && Date.now() - cached.at < 30 * 60_000) return cached.keys;
+  const tmp = fs.mkdtempSync(path.join(opts.tmpRoot || os.tmpdir(), 'shiyu-wechat-keys-'));
+  try {
+    const toolDir = resolveToolDir(opts.toolDir);
+    const keysPath = path.join(tmp, 'all_keys.json');
+    await runPython(path.join(toolDir, 'wcdb_key_tool_windows.py'), [
+      'extract', '--db-dir', dbDir, '--output', keysPath,
+    ], opts.python);
+    if (!fs.existsSync(keysPath)) throw new Error('没有读取到微信数据库密钥。');
+    const keys = JSON.parse(fs.readFileSync(keysPath, 'utf8')) as Record<string, KeyEntry>;
+    wechatKeyCache.set(key, { keys, at: Date.now() });
+    return keys;
+  } finally {
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* best effort */ }
+  }
+}
+
 function resolveToolDir(explicit?: string): string {
   const candidates = [
     explicit,
@@ -235,7 +300,7 @@ function verifyAndDecryptPage(page: Buffer, encKey: Buffer, macKey: Buffer, page
  * per-database keys; decryption itself is done in Node so no extra files are
  * produced by a third-party decryptor.
  */
-export function decryptWechatDatabase(sourcePath: string, targetPath: string, encKeyHex: string): void {
+export async function decryptWechatDatabase(sourcePath: string, targetPath: string, encKeyHex: string): Promise<void> {
   const encKey = Buffer.from(encKeyHex, 'hex');
   if (encKey.length !== 32) throw new Error('微信数据库密钥格式不正确。');
   const size = fs.statSync(sourcePath).size;
@@ -255,11 +320,36 @@ export function decryptWechatDatabase(sourcePath: string, targetPath: string, en
       if (read === 0) break;
       if (read < PAGE_SIZE) throw new Error('微信数据库页面不完整。');
       fs.writeSync(writeFd, verifyAndDecryptPage(page, encKey, macKey, pageNo));
+      // Yield periodically so polling/import decryption does not freeze the main process.
+      if (pageNo % 192 === 0) await new Promise<void>((resolve) => setImmediate(resolve));
       if (pageNo === pages) break;
     }
   } finally {
     try { fs.closeSync(readFd); } catch { /* ignore */ }
     try { fs.closeSync(writeFd); } catch { /* ignore */ }
+  }
+}
+
+async function decryptSelectedFiles(
+  dbDir: string,
+  outDir: string,
+  keys: Record<string, KeyEntry>,
+  rels: string[],
+  label: string,
+): Promise<void> {
+  for (const rel of rels) {
+    const source = path.join(dbDir, rel);
+    if (!fs.existsSync(source)) continue;
+    const entry = keys[normalizeRel(rel)] || keys[rel.replace(/\\/g, '/')];
+    if (!entry?.enc_key) throw new Error(`${label}的数据库密钥不齐，请保持微信运行后重试。`);
+    const target = path.join(outDir, rel);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    try {
+      await decryptWechatDatabase(source, target, entry.enc_key);
+    } catch (error) {
+      const name = path.basename(rel);
+      throw new Error(`${name} 读取失败：${(error as Error).message}`);
+    }
   }
 }
 
@@ -367,6 +457,9 @@ function mapTypeAndText(baseType: number, subtype: number, xml: string, ftsText:
 export interface ParseWechatOptions {
   days?: number;
   now?: number;
+  startMs?: number;
+  endMs?: number;
+  chatUsernames?: string[];
 }
 
 /**
@@ -376,9 +469,16 @@ export interface ParseWechatOptions {
  */
 export function parseWechatDatabases(decryptedDir: string, accountName: string, opts: ParseWechatOptions = {}): ParsedImport {
   const now = opts.now ?? Date.now();
-  const days = opts.days ?? DEFAULT_DAYS;
-  const cutoffSec = Math.floor((now - days * 86_400_000) / 1000);
-  const upperSec = Math.floor(now / 1000) + 120;
+  const defaultDays = opts.days ?? DEFAULT_DAYS;
+  const endMs = opts.endMs ?? now;
+  const isDaysMode = opts.startMs === undefined && opts.endMs === undefined;
+  const startMs = opts.startMs ?? (endMs - defaultDays * 86_400_000);
+  const allHistory = opts.startMs !== undefined && opts.startMs <= 0;
+  const cutoffSec = Math.floor(Math.max(0, startMs) / 1000);
+  const upperSec = Math.ceil(endMs / 1000) + 1;
+  const chatFilter = opts.chatUsernames ? new Set(opts.chatUsernames) : null;
+  const dayLabel = (value: number) => new Date(value).toLocaleDateString('zh-CN');
+  const rangeLabel = allHistory ? '全部历史' : isDaysMode ? `最近 ${defaultDays} 天` : `${dayLabel(startMs)}–${dayLabel(endMs)}`;
   const ftsPath = path.join(decryptedDir, 'message', 'message_fts.db');
   if (!fs.existsSync(ftsPath)) throw new Error('没有找到微信消息索引数据库。');
 
@@ -396,6 +496,7 @@ export function parseWechatDatabases(decryptedDir: string, accountName: string, 
       for (const item of stmt.all(cutoffSec, upperSec) as any[]) {
         const username = idToUser.get(Number(item.session_id));
         if (!username) continue;
+        if (chatFilter && !chatFilter.has(username)) continue;
         const key = `${username}\u0000${Number(item.message_local_id)}\u0000${Number(item.create_time)}`;
         ftsTexts.set(key, cleanFtsText(String(item.acontent || '')));
       }
@@ -430,13 +531,6 @@ export function parseWechatDatabases(decryptedDir: string, accountName: string, 
     || [...allNames].find((name) => name.startsWith(strippedAccount) && name.length <= strippedAccount.length + 5)
     || strippedAccount;
 
-  const ignored = (username: string): boolean => {
-    if (!username) return true;
-    if (/^gh_/i.test(username)) return true;
-    if (/@openim$/i.test(username)) return true;
-    return ['brandsessionholder', 'weixin', 'floatbottle', 'fmessage', 'medianote', 'newsapp', 'notifymessage'].includes(username);
-  };
-
   const chatMeta = new Map<string, { name: string; kind: 'group' | 'private'; messages: ParsedMessage[] }>();
   const seen = new Set<string>();
   const messageRoot = path.join(decryptedDir, 'message');
@@ -453,7 +547,8 @@ export function parseWechatDatabases(decryptedDir: string, accountName: string, 
       const tables = db.prepare("select name from sqlite_master where type='table' and name like 'Msg_%'").all() as { name: string }[];
       for (const table of tables) {
         const username = md5ToUser.get(table.name.slice(4));
-        if (!username || ignored(username)) continue;
+        if (!username || ignoredUsername(username)) continue;
+        if (chatFilter && !chatFilter.has(username)) continue;
         const rows = db.prepare(`select local_id, local_type, real_sender_id, create_time, message_content from "${table.name}" where create_time >= ? and create_time <= ? order by create_time asc, local_id asc`).all(cutoffSec, upperSec) as any[];
         let meta = chatMeta.get(username);
         if (!meta) {
@@ -511,6 +606,7 @@ export function parseWechatDatabases(decryptedDir: string, accountName: string, 
       const duplicate = (nameCounts.get(meta.name) || 0) > 1;
       return {
         name: duplicate ? `${meta.name}（${username.slice(-6)}）` : meta.name,
+        sourceUsername: username,
         kind,
         platform: 'wechat' as const,
         category: (kind === 'group' ? 'work' : 'personal') as 'work' | 'personal',
@@ -519,7 +615,11 @@ export function parseWechatDatabases(decryptedDir: string, accountName: string, 
     });
 
   const allMessages = chats.flatMap((chat) => chat.messages);
-  if (chats.length > 0 && days < 3650) warnings.push(`已读取最近 ${days} 天有记录的聊天；更早的历史本次没有导入。`);
+  if (chats.length > 0) {
+    if (allHistory) warnings.push('已读取全部历史记录。');
+    else if (isDaysMode) warnings.push(`已读取${rangeLabel}有记录的聊天；更早的历史本次没有导入。`);
+    else warnings.push(`已读取${rangeLabel}有记录的聊天；范围外的记录本次没有导入。`);
+  }
   if (allMessages.some((m) => ['image', 'voice', 'video', 'sticker'].includes(m.type))) {
     warnings.push('图片、语音、视频和表情只保留文字提示，附件原件没有复制到拾语。');
   }
@@ -527,13 +627,14 @@ export function parseWechatDatabases(decryptedDir: string, accountName: string, 
 
   return {
     fileName: '微信本机数据库',
-    formatLabel: `本机微信 · 最近 ${days} 天`,
+    formatLabel: `本机微信 · ${rangeLabel}`,
     platform: 'wechat',
     chats,
     warnings,
     isShiyuArchive: false,
     sourceKind: 'wechat-local',
     suggestedSelfId: selfUsername,
+    suggestedSelfName: contacts.get(selfUsername)?.name || '我',
   };
 }
 
@@ -559,8 +660,14 @@ function messageTimeSpan(messages: { timestamp: number }[]): { start: number; en
  */
 export async function prepareWechatLocalImport(workspace: Workspace, opts: WechatImportOptions = {}): Promise<WechatImportResult> {
   void workspace;
-  const days = Math.max(1, Math.floor(opts.days ?? DEFAULT_DAYS));
   const now = opts.now ?? Date.now();
+  const defaultDays = Math.max(1, Math.floor(opts.days ?? DEFAULT_DAYS));
+  const hasCustomRange = opts.startMs !== undefined || opts.endMs !== undefined;
+  const endMs = opts.endMs ?? now;
+  const startMs = opts.startMs ?? (endMs - defaultDays * 86_400_000);
+  const allHistory = opts.startMs !== undefined && opts.startMs <= 0;
+  const rangeLabel = allHistory ? '全部历史' : hasCustomRange ? `${new Date(startMs).toLocaleDateString('zh-CN')}–${new Date(endMs).toLocaleDateString('zh-CN')}` : `最近 ${defaultDays} 天`;
+  const days = Math.max(1, Math.ceil((endMs - Math.max(0, startMs)) / 86_400_000));
   const locations = listWechatDatabases();
   const dbDir = opts.dbDir || locations[0]?.dbDir;
   if (!dbDir || !fs.existsSync(dbDir)) {
@@ -568,57 +675,235 @@ export async function prepareWechatLocalImport(workspace: Workspace, opts: Wecha
   }
   const accountDir = path.dirname(path.resolve(dbDir));
   const accountName = path.basename(accountDir);
+  const signatures = snapshotWechatSignatures(dbDir);
   const tmp = fs.mkdtempSync(path.join(opts.tmpRoot || os.tmpdir(), 'shiyu-wechat-'));
   try {
-    let keysPath = opts.keysPath;
-    const toolDir = resolveToolDir(opts.toolDir);
-    if (!keysPath) {
-      keysPath = path.join(tmp, 'all_keys.json');
-      await runPython(path.join(toolDir, 'wcdb_key_tool_windows.py'), [
-        'extract', '--db-dir', dbDir, '--output', keysPath,
-      ], opts.python);
-    }
-    if (!fs.existsSync(keysPath)) throw new Error('没有读取到微信数据库密钥。');
-    const keys = JSON.parse(fs.readFileSync(keysPath, 'utf8')) as Record<string, KeyEntry>;
+    const keys = opts.keysPath
+      ? JSON.parse(fs.readFileSync(opts.keysPath, 'utf8')) as Record<string, KeyEntry>
+      : await getWechatKeys(dbDir, opts);
     const outDir = path.join(tmp, 'decrypted');
     const messageRoot = path.join(dbDir, 'message');
     const shards = fs.readdirSync(messageRoot).filter(isWechatDbaFile).sort();
     const toDecrypt = ['message_fts.db', ...shards].map((f) => path.join('message', f));
     toDecrypt.push(path.join('contact', 'contact.db'));
-    for (const rel of toDecrypt) {
-      const source = path.join(dbDir, rel);
-      if (!fs.existsSync(source)) continue;
-      const normalized = normalizeRel(rel);
-      const entry = keys[normalized] || keys[rel.replace(/\\/g, '/')];
-      if (!entry?.enc_key) throw new Error('微信数据库密钥不齐，请保持微信运行后重试。');
-      const target = path.join(outDir, rel);
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      try {
-        decryptWechatDatabase(source, target, entry.enc_key);
-      } catch (error) {
-        const name = path.basename(rel);
-        throw new Error(`${name} 读取失败：${(error as Error).message}`);
-      }
-    }
-    const parsed = parseWechatDatabases(outDir, accountName, { days, now });
+    await decryptSelectedFiles(dbDir, outDir, keys, toDecrypt, '微信');
+    const parsed = parseWechatDatabases(outDir, accountName, hasCustomRange
+      ? { startMs: opts.startMs ?? startMs, endMs, chatUsernames: opts.chatUsernames, now }
+      : { days: defaultDays, chatUsernames: opts.chatUsernames, now });
     const all = parsed.chats.flatMap((chat) => chat.messages);
     const span = messageTimeSpan(all);
-    if (all.length === 0) throw new Error(`最近 ${days} 天没有读取到可显示的微信消息。可以稍后重试，或先用「选择文件」导入导出的记录。`);
+    if (all.length === 0) throw new Error(`${allHistory ? '全部历史' : rangeLabel}里没有读取到可显示的微信消息。可以调整时间范围或聊天对象后重试，或先用「选择文件」导入导出的记录。`);
+    const selectedCount = opts.chatUsernames ? new Set(opts.chatUsernames).size : 0;
     return {
       parsed: {
         ...parsed,
         warnings: [
-          `当前登录账号，读取范围 ${span.start ? new Date(span.start).toLocaleDateString('zh-CN') : ''} 至 ${new Date(span.end).toLocaleDateString('zh-CN')}。`,
+          `当前登录账号，读取范围：${rangeLabel}${selectedCount ? `；已选 ${selectedCount} 个聊天` : ''}。`,
           ...parsed.warnings,
         ],
       },
       days,
       dbDir,
+      accountName,
       selfUsername: String(parsed.suggestedSelfId || ''),
       messageCount: all.length,
       chatCount: parsed.chats.length,
+      startMs: allHistory ? 0 : startMs,
+      endMs,
+      signatures,
     };
   } finally {
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* temp cleanup best effort */ }
   }
+}
+
+function resolveSelfUsername(accountName: string, usernames: Iterable<string>): string {
+  const names = new Set(usernames);
+  const stripped = accountName.replace(/_[0-9a-f]{4}$/i, '');
+  return [accountName, stripped].find((name) => names.has(name))
+    || [...names].find((name) => name.startsWith(stripped) && name.length <= stripped.length + 5)
+    || stripped;
+}
+
+/**
+ * List chats (private contacts + groups) from the local WeChat full-text index.
+ * Used by the pre-import picker; counts come from indexed text/card records.
+ */
+export async function listWechatChats(opts: WechatImportOptions = {}): Promise<WechatChatList> {
+  const locations = listWechatDatabases();
+  const dbDir = opts.dbDir || locations[0]?.dbDir;
+  if (!dbDir || !fs.existsSync(dbDir)) {
+    throw new Error('没有找到本机微信数据库。请先打开并登录电脑版微信（4.x）。');
+  }
+  const accountName = path.basename(path.dirname(path.resolve(dbDir)));
+  const tmp = fs.mkdtempSync(path.join(opts.tmpRoot || os.tmpdir(), 'shiyu-wechat-list-'));
+  try {
+    const keys = await getWechatKeys(dbDir, opts);
+    const outDir = path.join(tmp, 'decrypted');
+    await decryptSelectedFiles(
+      dbDir,
+      outDir,
+      keys,
+      [path.join('message', 'message_fts.db'), path.join('contact', 'contact.db')],
+      '微信',
+    );
+    const fts = new DatabaseSync(path.join(outDir, 'message', 'message_fts.db'), { readOnly: true });
+    const stats = new Map<number, { count: number; start: number; end: number }>();
+    let idToUser = new Map<number, string>();
+    try {
+      idToUser = new Map(fsUsers(fts));
+      const tables = (fts.prepare("select name from sqlite_master where type='table' order by name").all() as { name: string }[])
+        .filter((row) => /^message_fts_v4_\d+$/.test(row.name));
+      for (const table of tables) {
+        const rows = fts.prepare(`select session_id, count(*) as n, min(create_time) as mn, max(create_time) as mx from "${table.name}" group by session_id`).all() as any[];
+        for (const row of rows) {
+          const sid = Number(row.session_id);
+          const entry = stats.get(sid) || { count: 0, start: Number.MAX_SAFE_INTEGER, end: 0 };
+          entry.count += Number(row.n) || 0;
+          entry.start = Math.min(entry.start, Number(row.mn) * 1000 || Number.MAX_SAFE_INTEGER);
+          entry.end = Math.max(entry.end, Number(row.mx) * 1000 || 0);
+          stats.set(sid, entry);
+        }
+      }
+    } finally { fts.close(); }
+
+    const contacts = new Map<string, string>();
+    try {
+      const contactDb = new DatabaseSync(path.join(outDir, 'contact', 'contact.db'), { readOnly: true });
+      try {
+        for (const row of contactDb.prepare('select username, remark, nick_name from contact').all() as any[]) {
+          contacts.set(String(row.username || ''), String(row.remark || row.nick_name || '').trim());
+        }
+      } finally { contactDb.close(); }
+    } catch { /* names fall back to usernames */ }
+
+    const chats: WechatChatInfo[] = [];
+    for (const [sid, stat] of stats) {
+      const username = idToUser.get(sid);
+      if (!username || ignoredUsername(username)) continue;
+      const kind = username.endsWith('@chatroom') ? 'group' : 'private';
+      chats.push({
+        username,
+        name: contacts.get(username) || username,
+        kind,
+        count: stat.count,
+        start: Number.isFinite(stat.start) ? stat.start : 0,
+        end: stat.end,
+      });
+    }
+    chats.sort((a, b) => b.end - a.end);
+    return {
+      accountName,
+      dbDir,
+      selfUsername: resolveSelfUsername(accountName, idToUser.values()),
+      chats,
+    };
+  } finally {
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* best effort */ }
+  }
+}
+
+export interface WechatUpdateOptions {
+  dbDir: string;
+  accountName: string;
+  chatUsernames: string[];
+  cursorMs: number;
+  signatures?: Record<string, string>;
+  now?: number;
+  python?: string;
+  toolDir?: string;
+  tmpRoot?: string;
+}
+
+export interface WechatUpdateResult {
+  parsed: ParsedImport | null;
+  signatures: Record<string, string>;
+  cursorMs: number;
+  messageCount: number;
+}
+
+/**
+ * Incrementally read new messages for already-imported chats. Only shards whose
+ * mtime/size changed since the stored snapshot are decrypted.
+ */
+export async function fetchWechatUpdates(opts: WechatUpdateOptions): Promise<WechatUpdateResult> {
+  const now = opts.now ?? Date.now();
+  const current = snapshotWechatSignatures(opts.dbDir);
+  const previous = opts.signatures || {};
+  const rawFiles = Object.keys(current).filter((rel) => /^message\/message_\d+\.db$/.test(rel));
+  const changedShards = rawFiles.filter((rel) => previous[rel] !== current[rel]);
+  if (changedShards.length === 0 || opts.chatUsernames.length === 0) {
+    return { parsed: null, signatures: current, cursorMs: opts.cursorMs, messageCount: 0 };
+  }
+  const tmp = fs.mkdtempSync(path.join(opts.tmpRoot || os.tmpdir(), 'shiyu-wechat-sync-'));
+  try {
+    const keys = await getWechatKeys(opts.dbDir, { dbDir: opts.dbDir, python: opts.python, toolDir: opts.toolDir, tmpRoot: opts.tmpRoot });
+    const outDir = path.join(tmp, 'decrypted');
+    const rels = [
+      path.join('message', 'message_fts.db'),
+      path.join('contact', 'contact.db'),
+      ...changedShards.map((rel) => rel.split('/').join(path.sep)),
+    ];
+    await decryptSelectedFiles(opts.dbDir, outDir, keys, rels, '微信');
+    const parsed = parseWechatDatabases(outDir, opts.accountName, {
+      startMs: Math.max(0, opts.cursorMs - 120_000),
+      endMs: now,
+      chatUsernames: opts.chatUsernames,
+      now,
+    });
+    const messages = parsed.chats.flatMap((chat) => chat.messages);
+    const maxTimestamp = messages.reduce((max, message) => Math.max(max, message.timestamp), opts.cursorMs);
+    return {
+      parsed,
+      signatures: current,
+      cursorMs: Math.max(opts.cursorMs, now - 120_000, maxTimestamp),
+      messageCount: messages.length,
+    };
+  } finally {
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* best effort */ }
+  }
+}
+
+/**
+ * Pure merge step for polled messages. Keeps workspace mutations testable without
+ * touching Electron or the real WeChat databases.
+ */
+export function mergeWechatUpdatesIntoWorkspace(
+  ws: Workspace,
+  chats: ParsedChat[],
+): { added: number; maxTimestamp: number } {
+  const chatIdByUser = new Map<string, string>();
+  for (const chat of ws.chats) if (chat.sourceUsername) chatIdByUser.set(chat.sourceUsername, chat.id);
+  const existingIds = new Set(ws.messages.map((message) => message.id));
+  let added = 0;
+  let maxTimestamp = 0;
+  for (const parsedChat of chats) {
+    const username = parsedChat.sourceUsername;
+    if (!username) continue;
+    const chatId = chatIdByUser.get(username);
+    if (!chatId) continue;
+    for (const message of parsedChat.messages) {
+      if (!message.id || existingIds.has(message.id)) continue;
+      existingIds.add(message.id);
+      ws.messages.push({
+        id: message.id,
+        chatId,
+        senderId: message.senderId,
+        senderName: message.senderName,
+        isSelf: message.senderId === ws.selfId,
+        timestamp: message.timestamp,
+        type: message.type,
+        text: message.text,
+        ...(message.url ? { url: message.url } : {}),
+        ...(message.durationSec ? { durationSec: message.durationSec } : {}),
+      });
+      added += 1;
+      maxTimestamp = Math.max(maxTimestamp, message.timestamp);
+    }
+  }
+  if (added > 0) {
+    ws.messages.sort((a, b) => a.timestamp - b.timestamp);
+    ws.updatedAt = Date.now();
+  }
+  return { added, maxTimestamp };
 }

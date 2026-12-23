@@ -63,6 +63,7 @@ function pctChange(current: number, previous: number): string {
 export default function Dashboard() {
   const app = useApp();
   const { workspace, navigate, refresh, toast, openImport, openWechatImport, importing, setReportPreset, openEvidence } = app;
+  const localWechat = window.shiyu.platform === 'win32';
   const [busy, setBusy] = useState(false);
   const now = Date.now();
   const todayKey = toDateKey(now);
@@ -136,13 +137,15 @@ export default function Dashboard() {
             <EmptyState
               icon={<MessagesSquare size={24} />}
               title="还没有聊天记录"
-              description="从本机微信读取，或导入 QQ、微信等工具导出的聊天记录后，就可以按聊天对象整理上下文、生成总结和工作进展。也可以先导入示例数据，看看界面和功能。"
+              description={`${localWechat ? '从本机微信读取，或' : ''}导入 QQ、微信等工具导出的聊天记录后，就可以按聊天对象整理上下文、生成总结和工作进展。也可以先导入示例数据，看看界面和功能。`}
               action={
                 <div className="import-card-actions">
-                  <button className="btn primary" onClick={openWechatImport} disabled={importing}>
-                    {importing ? <span className="spinner" /> : <MessageSquareText size={15} />} {importing ? '正在读取…' : '从本机微信读取'}
-                  </button>
-                  <button className="btn secondary" onClick={openImport} disabled={importing}><Upload size={15} /> 选择文件</button>
+                  {localWechat && (
+                    <button className="btn primary" onClick={openWechatImport} disabled={importing}>
+                      {importing ? <span className="spinner" /> : <MessageSquareText size={15} />} {importing ? '正在读取…' : '从本机微信读取'}
+                    </button>
+                  )}
+                  <button className={cx('btn', localWechat ? 'secondary' : 'primary')} onClick={openImport} disabled={importing}><Upload size={15} /> 选择文件</button>
                   <button
                     className="btn secondary"
                     disabled={importing}

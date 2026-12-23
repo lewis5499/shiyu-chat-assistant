@@ -5,7 +5,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { zstdCompressSync } from 'node:zlib';
 import { afterAll, describe, expect, it } from 'vitest';
-import { listWechatDatabases, parseWechatDatabases } from '../src/main/wechatLocal';
+import { listWechatDatabases, mergeWechatUpdatesIntoWorkspace, parseWechatDatabases } from '../src/main/wechatLocal';
+import type { Workspace } from '../src/shared/types';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'shiyu-wechat-local-'));
 const now = new Date(2026, 11, 23, 10, 20, 0).getTime();
@@ -79,8 +80,10 @@ describe('WeChat 4 local database parser', () => {
     const group = parsed.chats.find((chat) => chat.name === '项目群')!;
     expect(friend.kind).toBe('private');
     expect(friend.category).toBe('personal');
+    expect(friend.sourceUsername).toBe('wxid_friend');
     expect(group.kind).toBe('group');
     expect(group.category).toBe('work');
+    expect(group.sourceUsername).toBe('456@chatroom');
 
     const texts = friend.messages.map((m) => m.text);
     expect(texts).toContain('你好，明天见');
@@ -98,6 +101,48 @@ describe('WeChat 4 local database parser', () => {
     expect(group.messages).toHaveLength(1);
     expect(group.messages[0].senderId).toBe('wxid_friend');
     expect(parsed.warnings.join(' ')).toContain('图片、语音、视频和表情只保留文字提示');
+
+    const onlyGroup = parseWechatDatabases(dir, 'wxid_self_b432', { startMs: now - 30 * 86_400_000, endMs: now, chatUsernames: ['456@chatroom'] });
+    expect(onlyGroup.chats.map((chat) => chat.name)).toEqual(['项目群']);
+    expect(onlyGroup.chats[0].messages).toHaveLength(1);
+    expect(onlyGroup.formatLabel).toContain('2026/');
+
+    const historical = parseWechatDatabases(dir, 'wxid_self_b432', {
+      startMs: now - 41 * 86_400_000,
+      endMs: now - 39 * 86_400_000,
+      chatUsernames: ['wxid_friend'],
+    });
+    expect(historical.chats.map((chat) => chat.name)).toEqual(['周然']);
+    expect(historical.chats[0].messages.map((message) => message.text)).toEqual(['很久以前的消息']);
+  });
+
+  it('merges polled messages into an imported chat, preserves self direction and skips duplicates', () => {
+    const ws: Workspace = {
+      version: 1, demo: false, selfId: 'wxid_self', selfName: '我',
+      chats: [{ id: 'c_friend', platform: 'wechat', name: '周然', sourceUsername: 'wxid_friend', kind: 'private', color: '#000' }],
+      messages: [{
+        id: 'old_1', chatId: 'c_friend', senderId: 'wxid_friend', senderName: '周然', isSelf: false,
+        timestamp: now - 1000, type: 'text', text: '原有消息',
+      }],
+      tasks: [], contexts: {}, digests: [], reports: [], questions: [], exports: [], createdAt: now, updatedAt: now,
+    };
+    const result = mergeWechatUpdatesIntoWorkspace(ws, [{
+      name: '周然', kind: 'private', platform: 'wechat', sourceUsername: 'wxid_friend',
+      messages: [
+        { id: 'old_1', senderId: 'wxid_friend', senderName: '周然', timestamp: now - 1000, type: 'text', text: '原有消息' },
+        { id: 'new_self', senderId: 'wxid_self', senderName: '我', timestamp: now + 1000, type: 'text', text: '我发出的新消息' },
+        { id: 'new_other', senderId: 'wxid_friend', senderName: '周然', timestamp: now - 2000, type: 'text', text: '对方发来的新消息' },
+      ],
+    }, {
+      name: '未导入的聊天', kind: 'group', platform: 'wechat', sourceUsername: 'not_in_workspace',
+      messages: [{ id: 'unrelated', senderId: 'x', senderName: 'x', timestamp: now + 2000, type: 'text', text: '不该加入' }],
+    }]);
+    expect(result.added).toBe(2);
+    expect(result.maxTimestamp).toBe(now + 1000);
+    expect(ws.messages.map((m) => m.id)).toEqual(['new_other', 'old_1', 'new_self']);
+    expect(ws.messages.find((m) => m.id === 'new_self')).toMatchObject({ isSelf: true, chatId: 'c_friend' });
+    expect(ws.messages.find((m) => m.id === 'new_other')).toMatchObject({ isSelf: false, chatId: 'c_friend' });
+    expect(ws.messages.some((m) => m.text === '不该加入')).toBe(false);
   });
 
   it('lists a direct db_storage override and detects the account directory', () => {

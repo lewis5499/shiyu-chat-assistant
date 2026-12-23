@@ -30,7 +30,6 @@ async function main() {
   delete env.ELECTRON_RUN_AS_NODE;
   env.SHIYU_DATA_DIR = dataDir;
   env.SHIYU_USER_DATA_DIR = userDataDir;
-  env.SHIYU_WECHAT_DAYS = process.env.QA_WECHAT_DAYS || '2';
   const exe = process.env.QA_EXE || path.join(root, 'node_modules', 'electron', 'dist', 'electron.exe');
   const child = spawn(
     exe,
@@ -63,6 +62,12 @@ async function main() {
   console.log('reading wechat databases...');
   const started = Date.now();
   await page.locator('.page-actions').getByRole('button', { name: /从本机微信读取/ }).click();
+  await page.waitForSelector('.wx-chat-pick-row', { timeout: 90_000 });
+  await page.waitForTimeout(350);
+  console.log('wechat picker chats:', await page.locator('.wx-chat-pick-row').count(), '|', (await page.locator('.wx-chat-pick-title').innerText()).replace(/\n/g, ' '));
+  console.log('range options:', await page.locator('.wx-range-tabs button').allTextContents());
+  await page.screenshot({ path: path.join(shotsDir, '01-wechat-picker.png') });
+  await page.getByRole('button', { name: /^读取并预览$/ }).click();
   await page.waitForSelector('.import-summary', { timeout: 90_000 });
   console.log('preview took ms:', Date.now() - started);
   console.log('preview:', await page.locator('.import-summary').innerText());
@@ -108,6 +113,16 @@ async function main() {
     };
   });
   console.log('workspace after import:', JSON.stringify(stats));
+  console.log('workspace sync:', JSON.stringify(await page.evaluate(async () => {
+    const ws = await window.shiyu.getWorkspace();
+    return {
+      enabled: ws.wechatSync?.enabled,
+      chats: ws.wechatSync?.chatUsernames.length,
+      sourceChats: ws.chats.filter((c) => c.sourceUsername).length,
+      hasSignatures: Object.keys(ws.wechatSync?.signatures || {}).length,
+      cursorMs: ws.wechatSync?.cursorMs,
+    };
+  })));
   console.log('toast:', await page.locator('.toast').allInnerTexts());
   await page.screenshot({ path: path.join(shotsDir, '03-after-import.png') });
   await rail.getByRole('button', { name: '聊天', exact: true }).click();

@@ -45,7 +45,11 @@ export default function ImportModal({
 
   if (!preview) return null;
   const hasExisting = workspace.messages.length > 0;
-  const self = preview.senders.find((s) => s.id === selfId);
+  const selfExtra = preview.suggestedSelfId && !preview.senders.some((sender) => sender.id === preview.suggestedSelfId)
+    ? { id: preview.suggestedSelfId, name: preview.suggestedSelfName || '我', count: 0 }
+    : null;
+  const senderOptions = selfExtra ? [selfExtra, ...preview.senders] : preview.senders;
+  const self = senderOptions.find((s) => s.id === selfId);
   const counts = Object.entries(preview.typeCounts).filter(([, n]) => n > 0);
 
   async function close() {
@@ -93,7 +97,7 @@ export default function ImportModal({
             <button className="btn secondary" onClick={close} disabled={busy}>取消</button>
             <button className="btn primary" onClick={commit} disabled={busy || preview.messageCount === 0 || !selfId}>
               {busy ? <span className="spinner" /> : <Check size={15} />}
-              {busy ? '正在导入…' : replace ? '替换并导入' : '合并导入'}
+              {busy ? '正在导入…' : !hasExisting ? '导入' : replace ? '替换并导入' : '合并导入'}
             </button>
           </div>
         </>
@@ -143,7 +147,10 @@ export default function ImportModal({
           <div className="self-select-wrap">
             <SelectMenu
               value={selfId}
-              options={preview.senders.map((s) => ({ value: s.id, label: `${s.name}（${s.count} 条）` }))}
+              options={senderOptions.map((s) => ({
+                value: s.id,
+                label: s.count > 0 ? `${s.name}（${s.count} 条）` : `${s.name}（本次范围没有发言）`,
+              }))}
               onChange={setSelfId}
               ariaLabel="选择本人身份"
               placeholder="请选择哪一位是你…"

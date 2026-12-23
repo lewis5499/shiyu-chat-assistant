@@ -20,6 +20,8 @@ export interface Chat {
   id: string;
   platform: Platform;
   name: string;
+  /** Original account/group id from a local WeChat import, used by auto-sync. */
+  sourceUsername?: string;
   kind: ChatKind;
   category?: 'work' | 'personal';
   color: string;
@@ -254,8 +256,51 @@ export interface Workspace {
   reports: Report[];
   questions: QAEntry[];
   exports: ExportRecord[];
+  wechatSync?: WechatSyncState;
   createdAt: number;
   updatedAt: number;
+}
+
+export interface WechatSyncState {
+  enabled: boolean;
+  dbDir: string;
+  accountName: string;
+  chatUsernames: string[];
+  /** Messages at or after this instant are checked by the next poll (with overlap). */
+  cursorMs: number;
+  lastSyncAt?: number;
+  lastError?: string;
+  /** File mtime/size snapshot, so polling only decrypts shards that changed. */
+  signatures?: Record<string, string>;
+}
+
+export interface WechatChatInfo {
+  username: string;
+  name: string;
+  kind: ChatKind;
+  count: number;
+  start: number;
+  end: number;
+}
+
+export interface WechatChatList {
+  accountName: string;
+  dbDir: string;
+  selfUsername: string;
+  chats: WechatChatInfo[];
+}
+
+export interface WechatImportRequest {
+  startMs?: number;
+  endMs?: number;
+  chatUsernames?: string[];
+}
+
+export interface WorkspaceChangedPayload {
+  workspace: Workspace;
+  source: 'wechat-sync';
+  added: number;
+  at: number;
 }
 
 export interface SettingsPublic {
@@ -351,6 +396,7 @@ export interface ImportPreview {
   messageCount: number;
   senders: { id: string; name: string; count: number }[];
   suggestedSelfId: string | null;
+  suggestedSelfName?: string;
   start: number;
   end: number;
   typeCounts: Record<string, number>;
@@ -384,6 +430,7 @@ export interface WorkspaceBackup {
 }
 
 export interface ShiYuAPI {
+  platform: string;
   bootstrap(): Promise<BootstrapData>;
   getWorkspace(): Promise<Workspace>;
   generateSummary(req: SummaryRequest): Promise<SummaryResponse>;
@@ -396,7 +443,11 @@ export interface ShiYuAPI {
   exportReportText(req: { reportId: string; markdown: string }): Promise<{ canceled: boolean; path?: string }>;
   revealPath(path: string): Promise<void>;
   openExternal(url: string): Promise<void>;
-  pickImportFile(source?: 'file' | 'wechat'): Promise<{ canceled: boolean; preview?: ImportPreview }>;
+  pickImportFile(source?: 'file' | 'wechat', options?: WechatImportRequest): Promise<{ canceled: boolean; preview?: ImportPreview }>;
+  listWechatChats(): Promise<WechatChatList>;
+  setWechatSyncEnabled(enabled: boolean): Promise<Workspace>;
+  onWorkspaceChanged(callback: (payload: WorkspaceChangedPayload) => void): void;
+  offWorkspaceChanged(): void;
   commitImport(req: ImportCommitRequest): Promise<ImportCommitResult>;
   cancelImport(req: { token: string }): Promise<void>;
   saveSettings(req: {

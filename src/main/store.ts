@@ -141,7 +141,8 @@ function validDigest(digest: any): boolean {
 export function validateWorkspace(raw: unknown): Workspace {
   if (!isRecord(raw)) invalidWorkspace('最外层不是对象');
   if (!Array.isArray(raw.chats) || !Array.isArray(raw.messages)) invalidWorkspace('缺少聊天或消息列表');
-  if (!raw.chats.every((c: unknown) => isRecord(c) && typeof c.id === 'string' && typeof c.name === 'string')) invalidWorkspace('聊天列表中有无效项目');
+  if (!raw.chats.every((c: unknown) => isRecord(c) && typeof c.id === 'string' && typeof c.name === 'string'
+    && (c.sourceUsername === undefined || typeof c.sourceUsername === 'string'))) invalidWorkspace('聊天列表中有无效项目');
   if (!raw.messages.every((m: unknown) => isRecord(m)
     && typeof m.id === 'string' && typeof m.chatId === 'string'
     && typeof m.senderName === 'string' && typeof m.type === 'string'
@@ -176,6 +177,16 @@ export function validateWorkspace(raw: unknown): Workspace {
   }
   if (Array.isArray(raw.exports)) {
     if (!raw.exports.every((e: unknown) => isRecord(e) && typeof e.fileName === 'string' && typeof e.path === 'string')) invalidWorkspace('导出记录中有无效项目');
+  }
+  if (raw.wechatSync !== undefined) {
+    const sync = raw.wechatSync;
+    if (!isRecord(sync) || typeof sync.enabled !== 'boolean' || typeof sync.dbDir !== 'string'
+      || typeof sync.accountName !== 'string' || !stringArray(sync.chatUsernames) || !finiteNumber(sync.cursorMs)
+      || (sync.lastSyncAt !== undefined && !finiteNumber(sync.lastSyncAt))
+      || (sync.lastError !== undefined && typeof sync.lastError !== 'string')
+      || (sync.signatures !== undefined && (!isRecord(sync.signatures) || !Object.values(sync.signatures).every((v) => typeof v === 'string')))) {
+      invalidWorkspace('微信同步状态格式无效');
+    }
   }
   return normalizeWorkspace(raw as unknown as Workspace);
 }
@@ -339,6 +350,9 @@ export class AppStore {
   save(): void {
     this.workspace.updatedAt = this.now();
     this.writeJsonAtomic(this.workspacePath, this.workspace);
+    // Keep the automatic backup fresh after every save. The main file is written
+    // atomically first; a backup failure must not make a successful save look failed.
+    try { this.writeJsonAtomic(this.workspaceBackupPath, this.workspace); } catch { /* best effort */ }
   }
 
   private writeJsonAtomic(file: string, value: unknown): void {

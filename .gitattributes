@@ -5,7 +5,10 @@
 *.md text eol=lf
 *.json text eol=lf
 *.yml text eol=lf
+*.command text eol=lf
+*.plist text eol=lf
 *.ico binary
+*.icns binary
 *.png binary
 *.zip binary
 *.cmd text eol=crlf

@@ -35,6 +35,8 @@ export interface ParsedMessage {
 
 export interface ParsedChat {
   name: string;
+  /** Original WeChat account/group id when this chat came from the local database. */
+  sourceUsername?: string;
   kind: ChatKind;
   platform: Platform;
   category?: 'work' | 'personal';
@@ -54,6 +56,7 @@ export interface ParsedImport {
   archiveSelfName?: string;
   mediaCount?: number;
   suggestedSelfId?: string | null;
+  suggestedSelfName?: string;
 }
 
 const MEDIA_TYPES: MessageType[] = ['image', 'voice', 'video', 'file', 'sticker'];
@@ -212,6 +215,7 @@ function makeParsedPreview(
   const suggested = parsed.suggestedSelfId
     ?? (parsed.isShiyuArchive ? parsed.archiveSelfId ?? null : chooseSuggestedSelf(senders, workspace.selfName));
   const withCounts: ParsedImport = { ...parsed, mediaCount, suggestedSelfId: suggested };
+  const suggestedSelfName = parsed.suggestedSelfName || senders.find((sender) => sender.id === suggested)?.name;
   const firstChat = parsed.chats[0];
   const preview: ImportPreview = {
     token: '',
@@ -226,6 +230,7 @@ function makeParsedPreview(
     messageCount: allMsgs.length,
     senders: senders.slice(0, 60),
     suggestedSelfId: suggested,
+    ...(suggestedSelfName ? { suggestedSelfName } : {}),
     start: allMsgs[0]?.timestamp ?? 0,
     end: allMsgs[allMsgs.length - 1]?.timestamp ?? 0,
     typeCounts: counts,
@@ -905,7 +910,7 @@ export function commitParsedImport(
   const selfPreview = sendersOf(parsed.chats).find((s) => s.id === selfSender);
   if (opts.replaceDemo || workspace.selfId === 'self' || workspace.selfName === '我') {
     workspace.selfId = selfSender || workspace.selfId;
-    workspace.selfName = parsed.archiveSelfName || selfPreview?.name || workspace.selfName;
+    workspace.selfName = parsed.archiveSelfName || selfPreview?.name || parsed.suggestedSelfName || workspace.selfName;
   }
   let importedCount = 0;
   let skipped = 0;
@@ -921,11 +926,13 @@ export function commitParsedImport(
   for (const parsedChat of parsed.chats) {
     const platform = parsedChat.platform || parsed.platform || 'other';
     const chatId = chooseChatId(workspace.chats, platform, parsedChat.name, parsedChat.kind);
-    if (!workspace.chats.find((c) => c.id === chatId)) {
+    const existingChat = workspace.chats.find((c) => c.id === chatId);
+    if (!existingChat) {
       workspace.chats.push({
         id: chatId,
         platform,
         name: parsedChat.name || '导入的聊天',
+        ...(parsedChat.sourceUsername ? { sourceUsername: parsedChat.sourceUsername } : {}),
         kind: parsedChat.kind || 'private',
         category: parsedChat.category || 'work',
         description: '由导入的聊天记录生成',
@@ -933,6 +940,8 @@ export function commitParsedImport(
         members: [...new Set(parsedChat.messages.map((m) => m.senderName))].slice(0, 20),
         memberCount: parsedChat.kind === 'group' ? new Set(parsedChat.messages.map((m) => m.senderId)).size : 2,
       });
+    } else if (parsedChat.sourceUsername && !existingChat.sourceUsername) {
+      existingChat.sourceUsername = parsedChat.sourceUsername;
     }
     if (!primaryChatId) {
       primaryChatId = chatId;

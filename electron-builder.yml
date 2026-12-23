@@ -32,6 +32,32 @@ win:
     - target: portable
       arch:
         - x64
+mac:
+  category: public.app-category.productivity
+  icon: build/icon.icns
+  artifactName: ShiYu-${version}-${arch}.${ext}
+  target:
+    - target: dmg
+      arch:
+        - universal
+    - target: zip
+      arch:
+        - universal
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  extendInfo:
+    CFBundleDisplayName: 拾语
+    CFBundleName: ShiYu
+    LSMinimumSystemVersion: "11.0"
+dmg:
+  title: 拾语 ${version}
+  icon: build/icon.icns
+  iconSize: 96
+  window:
+    width: 560
+    height: 360
 nsis:
   oneClick: false
   perMachine: false

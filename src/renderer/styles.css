@@ -7,8 +7,8 @@
    ============================================================ */
 
 :root {
-  --font-ui: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
-  --font-num: "Manrope", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --font-num: "Manrope", "Segoe UI", -apple-system, "SF Pro Display", "Helvetica Neue", "PingFang SC", sans-serif;
   --bg: #f2f5f9;
   --chrome: #eef2f7;
   --rail-bg: #e9eef5;
@@ -178,6 +178,8 @@ textarea { resize: vertical; line-height: 1.65; }
   border-bottom: 1px solid var(--line); position: relative; z-index: 30;
   -webkit-app-region: drag; user-select: none;
 }
+:root[data-platform="darwin"] .titlebar { padding: 0 18px 0 82px; }
+:root[data-platform="darwin"] .titlebar-center { max-width: 36%; }
 .brand { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .brand-mark {
   width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center;
@@ -1878,3 +1880,86 @@ input, select, textarea { border-radius: 12px; }
   from { opacity: 0; transform: translateY(-4px) scale(0.985); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
+
+/* ---------- Local WeChat import picker and sync status ---------- */
+.wx-import-options { display: flex; flex-direction: column; gap: 12px; }
+.wx-scan-state {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  padding: 44px 16px; text-align: center; color: var(--secondary);
+}
+.wx-scan-state strong { color: var(--text-strong); font-size: 13px; font-weight: 650; }
+.wx-scan-state span:last-child { color: var(--muted); font-size: 11.5px; }
+.wx-import-block {
+  padding: 13px 14px; border: 1px solid var(--line); border-radius: 16px;
+  background: color-mix(in srgb, var(--panel-muted) 68%, transparent);
+}
+.wx-block-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin-bottom: 10px; color: var(--secondary); font-size: 11px;
+}
+.wx-block-head strong { color: var(--text-strong); font-size: 12.5px; font-weight: 650; }
+.wx-range-tabs { display: flex; width: 100%; flex-wrap: wrap; gap: 3px; }
+.wx-range-tabs button { flex: 1; min-width: 74px; padding: 0 8px; }
+.wx-range-dates { display: flex; align-items: flex-end; gap: 8px; margin-top: 10px; }
+.wx-range-dates .field { flex: 1; }
+.wx-range-dash { padding-bottom: 8px; color: var(--muted); font-size: 11px; }
+.wx-range-warn {
+  display: flex; align-items: flex-start; gap: 6px; margin-top: 9px;
+  color: var(--amber); font-size: 11px; line-height: 1.55;
+}
+.wx-range-warn svg { flex-shrink: 0; margin-top: 1px; }
+.wx-chat-pick-title { display: flex; align-items: baseline; gap: 8px; }
+.wx-chat-pick-title span { color: var(--faint); font-size: 10.5px; }
+.wx-chat-pick-actions { display: flex; align-items: center; gap: 10px; }
+.wx-chat-search {
+  display: flex; align-items: center; gap: 7px; margin-bottom: 8px; padding: 0 11px;
+  border: 1px solid var(--line); border-radius: 12px; color: var(--faint);
+  background: color-mix(in srgb, var(--panel-strong) 55%, transparent);
+}
+.wx-chat-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.wx-chat-search input {
+  flex: 1; width: 100%; min-height: 32px; padding: 7px 0; border: 0 !important;
+  background: transparent !important; box-shadow: none !important; font-size: 12.5px;
+}
+.wx-chat-pick-list {
+  display: flex; flex-direction: column; gap: 2px; max-height: 292px; overflow-y: auto;
+  padding-right: 2px; overscroll-behavior: contain;
+}
+.wx-chat-pick-row {
+  display: flex; align-items: center; gap: 9px; width: 100%; flex-shrink: 0;
+  padding: 7px 8px; border: 1px solid transparent; border-radius: 11px; text-align: left;
+  color: var(--text); transition: background 0.12s, border-color 0.12s;
+}
+.wx-chat-pick-row:hover { background: var(--hover); }
+.wx-chat-pick-row.is-checked { background: var(--accent-soft); border-color: var(--accent-line); }
+.wx-chat-pick-check {
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  width: 18px; height: 18px; border: 1.5px solid var(--line-strong); border-radius: 6px;
+  color: #fff; background: transparent; transition: background 0.12s, border-color 0.12s;
+}
+.wx-chat-pick-row.is-checked .wx-chat-pick-check { background: var(--accent); border-color: var(--accent); }
+.wx-chat-pick-avatar {
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  width: 30px; height: 30px; border-radius: 10px; color: var(--secondary);
+  background: color-mix(in srgb, var(--panel-strong) 65%, transparent);
+  font-size: 12px; font-weight: 650;
+}
+.wx-chat-pick-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.wx-chat-pick-main strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; }
+.wx-chat-pick-main small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 10px; }
+.wx-chat-pick-empty { padding: 24px 8px; text-align: center; color: var(--muted); font-size: 12px; }
+
+.wechat-sync-card .inspector-head { margin-bottom: 5px; }
+.sync-badge {
+  display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--hover); color: var(--muted);
+  font-size: 10px; font-weight: 600; white-space: nowrap;
+}
+.sync-badge.is-on { color: var(--teal); background: var(--teal-soft); border-color: var(--teal-line); }
+.sync-desc { margin: 5px 0 8px; color: var(--secondary); font-size: 11px; line-height: 1.6; }
+.sync-meta { margin: 0 0 10px; color: var(--faint); font-size: 10.5px; line-height: 1.5; }
+.sync-error {
+  display: flex; align-items: flex-start; gap: 5px; margin: 0 0 10px;
+  color: var(--red); font-size: 10.5px; line-height: 1.5;
+}
+.sync-error svg { flex-shrink: 0; margin-top: 1px; }

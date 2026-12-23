@@ -52,6 +52,7 @@ export default function Settings() {
   const [savedHint, setSavedHint] = useState('');
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
+  const [syncBusy, setSyncBusy] = useState(false);
 
   useEffect(() => {
     setBaseUrl(settings.baseUrl);
@@ -107,6 +108,20 @@ export default function Settings() {
       setTestResult({ ok: false, message: (error as Error).message });
     } finally {
       setBusy(null);
+    }
+  }
+
+  async function toggleWechatSync() {
+    if (syncBusy || !workspace.wechatSync) return;
+    setSyncBusy(true);
+    try {
+      const next = await window.shiyu.setWechatSyncEnabled(!workspace.wechatSync.enabled);
+      await refresh();
+      toast(next.wechatSync?.enabled ? '已开启微信新消息自动同步。' : '已暂停微信新消息自动同步。', 'success');
+    } catch (error) {
+      toast(`切换自动同步没有成功：${(error as Error).message}`, 'error');
+    } finally {
+      setSyncBusy(false);
     }
   }
 
@@ -320,6 +335,31 @@ export default function Settings() {
                 })}><Trash2 size={14} /> 清空全部聊天数据</button>
               </div>
             </section>
+
+            {workspace.wechatSync && (
+              <section className="card settings-card wechat-sync-card">
+                <div className="inspector-head">
+                  <h3>微信新消息自动同步</h3>
+                  <span className={cx('sync-badge', workspace.wechatSync.enabled && 'is-on')}>
+                    {workspace.wechatSync.enabled ? '同步中' : '已关闭'}
+                  </span>
+                </div>
+                <p className="sync-desc">
+                  已导入的 {workspace.wechatSync.chatUsernames.length} 个聊天，收到或发出的新消息会自动补进对话，并保存和备份。
+                </p>
+                {workspace.wechatSync.lastError ? (
+                  <p className="sync-error"><AlertTriangle size={13} /> {workspace.wechatSync.lastError}</p>
+                ) : (
+                  <p className="sync-meta">
+                    每 5 秒检查一次{workspace.wechatSync.lastSyncAt ? ` · 上次新增 ${new Date(workspace.wechatSync.lastSyncAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}` : ''}
+                  </p>
+                )}
+                <button className="btn secondary wide small" onClick={toggleWechatSync} disabled={syncBusy}>
+                  {syncBusy ? <span className="spinner" /> : <RefreshCw size={14} />}
+                  {workspace.wechatSync.enabled ? '暂停自动同步' : '开启自动同步'}
+                </button>
+              </section>
+            )}
 
             <section className="card settings-card about-card">
               <div className="about-logo"><span>拾</span></div>
