@@ -14,7 +14,7 @@
 - **便携版**：`ShiYu-Portable-1.0.0.exe`（单文件自解压运行）
 - **免安装目录版**：`ShiYu-win-unpacked-v1.0.0.zip`（解压后运行 `ShiYu.exe`）
 
-Git 仓库只保存源码、测试、文档和资源；`node_modules/`、`release/` 等构建产物已在 `.gitignore` 中忽略。克隆后执行 `npm ci` 和 `npm run dist` 可以重新生成安装包。安装包的 SHA-256 见 [docs/RELEASE_CHECKSUMS.txt](docs/RELEASE_CHECKSUMS.txt)。
+Git 仓库只保存源码、测试、文档和资源；`node_modules/`、`release/` 等构建产物已在 `.gitignore` 中忽略。克隆后执行 `npm ci` 和 `npm run dist` 会依次构建安装版、便携版、解压版 ZIP，并把最新文档与校验值放进 `release/`。安装包的 SHA-256 见 [docs/RELEASE_CHECKSUMS.txt](docs/RELEASE_CHECKSUMS.txt)。
 
 > 如果在本机受限的自动化/沙箱环境中，`ShiYu.exe` 直接启动没有窗口，请双击随包提供的 **`启动拾语-兼容模式.cmd`**。它以 `--no-sandbox` 和项目内的独立数据/配置目录启动，不影响普通用户使用安装版。详见 [TEST_REPORT.md](docs/TEST_REPORT.md)。
 
@@ -42,20 +42,20 @@ Git 仓库只保存源码、测试、文档和资源；`node_modules/`、`releas
 
 - 支持日报、周报、月报、年报和自定义日期范围；可以统计所有聊天、工作聊天、私人聊天，或者只选一个聊天。
 - 每份报告包括：
-  - 概览、本周期建议
-- 工作进展（已完成、进行中、遇到阻碍、待处理，以及负责人和截止时间）
-- 要点
-- 与上期相比的新变化
-- 需要留意的问题
-- 趋势预测（预计消息量、方向、依据和风险等级）
-- 话题与关键词
-- 情绪与沟通（情绪温度、积极/中性/消极占比、友善程度、压力程度）
-- 原话摘录
+  - 概览和建议
+  - 工作进展（已完成、进行中、遇到阻碍、待处理，以及负责人和截止时间）
+  - 要点
+  - 与上期相比的新变化
+  - 需要留意的问题
+  - 趋势预测（预计消息量、方向、依据和风险等级）
+  - 话题与关键词
+  - 情绪与沟通（情绪温度、积极/中性/消极占比、友善程度、压力程度）
+  - 原话摘录
 - 每个要点/进展/原话都能点回**原始消息**，并查看前后文。
 - 首次总结覆盖整段历史；后续对同一周期再次生成会合并新增消息并升级版本。
-- 工作看板可直接调整状态，自动汇总完成率、阻塞与今日到期事项。
+- 在「工作进展」页面可以直接调整待办状态，页面会汇总完成率、遇到阻碍和今天到期的事项。
 
-### 4. 向聊天提问 & 回复辅助
+### 向聊天提问与回复辅助
 
 - 在你选择的时间和聊天中查找。没有配置 DeepSeek 时，会列出相关的原话并标明出处；配置后，DeepSeek 可以根据这些内容回答，并保留引用来源。
 - 可继续追问，提问历史保存在本机。
@@ -106,7 +106,7 @@ Git 仓库只保存源码、测试、文档和资源；`node_modules/`、`releas
 
 ## 接入 DeepSeek
 
-1. 打开「设置 → AI 模型 · DeepSeek」。
+1. 打开「设置 → DeepSeek 设置」。
 2. 粘贴 API Key，Base URL 默认 `https://api.deepseek.com`，模型默认 `deepseek-chat`。
 3. 点击「保存并测试连接」。
 4. 回到「周期总结」「聊天」「向聊天提问」「回复建议」，按钮会自动切换到 DeepSeek 模式。
@@ -129,18 +129,19 @@ API Key 只在本机保存（优先使用 Electron `safeStorage` 的 Windows 加
 
 ```powershell
 npm install
-npm test          # 25 个自动化测试：周期、上下文、DeepSeek Mock、归档、导入、稳定性
+npm test          # 32 个自动化测试：周期、上下文、DeepSeek Mock、归档、导入、稳定性与回归
 npm run build     # Vite renderer + esbuild main/preload
 npm run dist      # NSIS 安装包 + 便携版
 ```
 
 本次交付已验证：
 
-- TypeScript 严格检查、Vite 生产构建、25 项测试全部通过；
+- TypeScript 严格检查、Vite 生产构建、32 项测试全部通过；
 - Mock DeepSeek 服务端到端测试（总结、问答、回复、单个聊天的增量总结、敏感信息隐藏、已有结果复用）；
 - 归档 ZIP 导出/回导与图片、语音、文件还原；
 - Playwright Electron 界面的 7 个页面、生成总结、修改待办状态、更新聊天总结、回复建议、原始消息弹窗、提问、导出与深色主题；
 - 并发重复请求、重复导入、损坏工作区恢复、8,000 条消息的一天、210 轮连续更新、渲染进程崩溃自动恢复；
+- 独立复核后的回归测试：提示词脱敏、消息 ID 精确覆盖、旧消息补录、超长聊天全部分段处理、严格的备份结构校验、缺失主文件从备份恢复；
 - 静默安装与安装后版本冒烟、Electron 44 打包产物。
 
 详见 [docs/TEST_REPORT.md](docs/TEST_REPORT.md)。

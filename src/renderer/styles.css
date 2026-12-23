@@ -1657,6 +1657,7 @@ textarea { resize: vertical; line-height: 1.65; }
   backdrop-filter: blur(20px) saturate(130%); -webkit-backdrop-filter: blur(20px) saturate(130%);
 }
 .sidebar-local-card { border-radius: 14px; background: color-mix(in srgb, var(--panel-strong) 55%, transparent); }
+.local-card-text small { white-space: normal; line-height: 1.45; }
 .search-box { border-radius: 12px; }
 .chat-row { border-radius: 13px; }
 .card { border-radius: var(--radius); box-shadow: var(--shadow); }

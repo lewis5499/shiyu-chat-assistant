@@ -178,7 +178,7 @@ export default function ExportPage() {
           <div className="export-config-foot">
             <span><ShieldCheck size={13} /> 导出的文件只保存在这台电脑上</span>
             <div>
-              <button className="btn secondary small" onClick={() => setScopeKey('all')} disabled={scopeKey === 'all'}>重置选择</button>
+              <button className="btn secondary small" onClick={() => setScopeKey('all')} disabled={scopeKey === 'all'}>重置聊天范围</button>
               <button className="btn primary" onClick={() => exportArchive(false)} disabled={busy || messages.length === 0}>
                 {busy ? <span className="spinner" /> : <Download size={14} />} 导出所选范围
               </button>

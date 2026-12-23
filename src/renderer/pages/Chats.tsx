@@ -60,6 +60,7 @@ import {
   startOfDay,
   toDateKey,
 } from '../../shared/periods';
+import { contextDeltaMessages } from '../../shared/coverage';
 import type { ChatDigest, Message, ReplyResult } from '../../shared/types';
 
 type ChatTab = 'timeline' | 'memory' | 'insights';
@@ -82,8 +83,8 @@ export default function Chats() {
     [workspace.digests, chat?.id],
   );
   const pending = useMemo(() => {
-    if (!context?.initialComplete) return messages;
-    return messages.filter((m) => m.timestamp > context.coveredUntil);
+    if (!context) return messages;
+    return contextDeltaMessages(messages, context);
   }, [messages, context]);
 
   useEffect(() => {
@@ -470,7 +471,7 @@ function ChatInspector({
         <section className="inspector-section">
           <h4>摘要</h4>
           {context?.rollingSummary ? (
-            <div className="rolling-summary">{context.rollingSummary}</div>
+            <div className="rolling-summary">{latestRollingSummary(context.rollingSummary)}</div>
           ) : (
             <p className="inspector-empty">总结后会显示在这里</p>
           )}
@@ -556,10 +557,10 @@ function ChatInsights({ messages, chatColor }: { messages: Message[]; chatColor:
           <TopicDonut topics={topics} height={216} />
         </section>
         <section className="card report-section">
-          <div className="section-head"><div className="section-head-title"><span className="section-icon"><Timer size={16} /></span><div><h3>回复时间</h3></div></div></div>
+          <div className="section-head"><div className="section-head-title"><span className="section-icon"><Timer size={16} /></span><div><h3>回复间隔</h3></div></div></div>
           <div className="reply-rhythm-grid">
-            <div className="rhythm-card mine"><span>我回复对方</span><strong>{selfGaps.length ? `${selfMedian} 分钟` : '—'}</strong><small>中位数，共 {selfGaps.length} 条</small></div>
-            <div className="rhythm-card theirs"><span>对方回复我</span><strong>{otherGaps.length ? `${otherMedian} 分钟` : '—'}</strong><small>中位数，共 {otherGaps.length} 条</small></div>
+            <div className="rhythm-card mine"><span>我回复对方</span><strong>{selfGaps.length ? `${selfMedian} 分钟` : '—'}</strong><small>中位数，共 {selfGaps.length} 次</small></div>
+            <div className="rhythm-card theirs"><span>对方回复我</span><strong>{otherGaps.length ? `${otherMedian} 分钟` : '—'}</strong><small>中位数，共 {otherGaps.length} 次</small></div>
           </div>
         </section>
       </div>
@@ -576,7 +577,7 @@ function ReplyDrawer({ chatId, chatName, onClose }: { chatId: string; chatName: 
   const [copied, setCopied] = useState<number | null>(null);
   const [error, setError] = useState('');
   const messages = workspace.messages.filter((m) => m.chatId === chatId).sort((a, b) => a.timestamp - b.timestamp);
-  const last = messages[messages.length - 1];
+  const last = [...messages].reverse().find((m) => !m.isSelf && m.type !== 'system') || messages[messages.length - 1];
   const tones = ['简洁', '温和', '直接', '幽默'];
 
   useEffect(() => {
@@ -680,4 +681,10 @@ function formatDayLabel(day: string): string {
 function formatHourMinute(ts: number): string {
   const d = new Date(ts);
   return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+function latestRollingSummary(text: string): string {
+  const logLines = text.split(/\n+/).filter((line) => /^【\d{4}-/.test(line));
+  if (logLines.length === 0) return text;
+  return logLines[logLines.length - 1].replace(/^【[^】]*】\s*/, '');
 }

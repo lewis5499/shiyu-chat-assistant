@@ -8,6 +8,7 @@ import type {
   Workspace,
 } from '../shared/types';
 import type { PeriodInfo } from '../shared/periods';
+import { reportDeltaMessages } from '../shared/coverage';
 import {
   findReport,
   previousPeriod,
@@ -50,10 +51,17 @@ export function mergeTasksIntoWorkspace(
 ): number {
   let added = 0;
   const seen = new Set(workspace.tasks.map((t) => `${t.chatId || ''}|${normalizeTitle(t.title)}`));
+  const ids = new Set(workspace.tasks.map((t) => t.id));
   for (const task of incoming) {
     const key = `${task.chatId || ''}|${normalizeTitle(task.title)}`;
     if (seen.has(key)) continue;
+    if (ids.has(task.id)) {
+      let n = 2;
+      while (ids.has(`${task.id}_${n}`)) n += 1;
+      task.id = `${task.id}_${n}`;
+    }
     seen.add(key);
+    ids.add(task.id);
     workspace.tasks.push(task);
     added += 1;
   }
@@ -126,18 +134,6 @@ export function chatMessages(workspace: Workspace, chatId: string): import('../s
   return workspace.messages.filter((m) => m.chatId === chatId).sort((a, b) => a.timestamp - b.timestamp);
 }
 
-function freshMessageCount(
-  workspace: Workspace,
-  period: Pick<PeriodInfo, 'start' | 'end'>,
-  chatIds: string[],
-  sourceMaxTs: number,
-): number {
-  const set = new Set(chatIds);
-  return workspace.messages.filter(
-    (m) => set.has(m.chatId) && m.timestamp >= period.start && m.timestamp < period.end && m.timestamp > sourceMaxTs,
-  ).length;
-}
-
 export interface LocalSummaryResult extends SummaryResponse {
   period: PeriodInfo;
   chatIds: string[];
@@ -154,9 +150,7 @@ export function generateLocalSummaryInWorkspace(
   const { chatIds, label } = scopeChatIds(workspace, scopeKey);
   const previousReport = findReport(workspace.reports, period.key, scopeKey);
   const messages = messagesInPeriod(workspace, period, chatIds);
-  const deltaCount = previousReport
-    ? freshMessageCount(workspace, period, chatIds, previousReport.sourceMaxTs)
-    : messages.length;
+  const deltaCount = previousReport ? reportDeltaMessages(messages, previousReport).length : messages.length;
   if (previousReport && previousReport.engine === 'local' && deltaCount === 0 && !opts.force) {
     return { report: previousReport, reused: true, addedTasks: 0, period, chatIds, scopeLabel: label };
   }
@@ -203,11 +197,12 @@ export function generateLocalChatSummaryInWorkspace(
   const context = workspace.contexts[chatId] || emptyContext(chatId);
   const all = chatMessages(workspace, chatId);
   const delta = newMessagesForContext(all, context);
-  if (delta.length === 0 && context.initialComplete) {
+  if (delta.length === 0 && context.initialComplete && Array.isArray(context.coveredMessageIds)) {
     return { digest: null, unchanged: true, context, addedTasks: 0 };
   }
-  const previousMessages = context.initialComplete
-    ? all.filter((m) => m.timestamp <= context.coveredUntil)
+  const coveredBefore = new Set(context.coveredMessageIds || []);
+  const previousMessages = context.initialComplete && Array.isArray(context.coveredMessageIds)
+    ? all.filter((m) => coveredBefore.has(m.id))
     : [];
   const knownNames = [...new Set([chat.name, ...(chat.members || [])])];
   const result = generateLocalChatDigest({

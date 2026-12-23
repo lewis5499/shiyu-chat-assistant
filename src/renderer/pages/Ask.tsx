@@ -141,7 +141,7 @@ export default function Ask() {
         </div>
         <div className="page-actions">
           <div className="capability-pill">
-            {settings.hasKey ? <><Sparkles size={13} /> 已连接 DeepSeek</> : <><Search size={13} /> 只在本机查找</>}
+            {settings.hasKey ? <><Sparkles size={13} /> 已配置 DeepSeek</> : <><Search size={13} /> 只在本机查找</>}
           </div>
         </div>
       </div>
@@ -295,7 +295,7 @@ function QAItem({
         <span className="bot-avatar"><Bot size={16} /></span>
         <div className="qa-answer-card">
           <div className="qa-answer-head">
-            <div><strong>拾语</strong><EngineBadge engine={qa.engine} /></div>
+            <div><strong>拾语</strong>{qa.engine === 'deepseek' ? <EngineBadge engine={qa.engine} /> : <span className="badge-soft">本地查找</span>}</div>
           </div>
           <RichAnswer text={qa.answer} citedIds={qa.citedMessageIds} onCite={onCite} />
           {qa.citedMessageIds.length > 0 && (

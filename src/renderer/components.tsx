@@ -67,10 +67,13 @@ export function StatusPill({ status }: { status: TaskStatus }) {
 }
 
 export function EngineBadge({ engine, model }: { engine: Engine; model?: string }) {
+  const label = engine === 'deepseek'
+    ? (model && model !== 'deepseek-chat' ? `DeepSeek · ${model}` : 'DeepSeek')
+    : '本地分析';
   return (
     <span className={cx('engine-badge', engine === 'deepseek' ? 'engine-ai' : 'engine-local')}>
       {engine === 'deepseek' ? <Sparkles size={11} /> : <span className="engine-dot" />}
-      {engine === 'deepseek' ? `DeepSeek${model ? ` · ${model.replace('deepseek-', '')}` : ''}` : '本地分析'}
+      {label}
     </span>
   );
 }
@@ -107,7 +110,7 @@ export function EvidenceChip({ id, label }: { id: string; label?: string }) {
   return (
     <button type="button" className="evidence-chip" onClick={() => openEvidence(id)} title="查看原始消息">
       <FileText size={11} />
-      {label || '查看原话'}
+      {label || '查看原文'}
     </button>
   );
 }
@@ -275,7 +278,7 @@ export function KeyPointCard({
       <div className="keypoint-top">
         <span className={cx('category-pill', `cat-${point.category}`)}>{point.category}</span>
         {point.isNew && <span className="new-dot-label">新</span>}
-        <span className={cx('importance-dot', `importance-${point.importance}`)} title={`重要度：${point.importance}`} />
+        <span className={cx('importance-dot', `importance-${point.importance}`)} title={`重要度：${{ high: '高', medium: '中', low: '低' }[point.importance]}`} />
       </div>
       <h4>{point.title}</h4>
       <p>{point.detail}</p>

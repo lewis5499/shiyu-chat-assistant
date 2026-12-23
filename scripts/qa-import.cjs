@@ -13,6 +13,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   fs.rmSync(profileDir, { recursive: true, force: true });
   fs.mkdirSync(shotDir, { recursive: true });
   const sample = path.join(root, '.test-data', 'import-sample.txt');
+  fs.mkdirSync(path.dirname(sample), { recursive: true });
   fs.writeFileSync(sample, [
     '2026-12-22 09:00:00 陈屿：早，发布评审的演示环境已经准备好了。',
     '2026-12-22 09:02:00 我：收到，我十点前把最新议程发你。',

@@ -307,7 +307,7 @@ export default function Dashboard() {
               <div>
                 <h3>接下来要做</h3>
               </div>
-              <button className="text-btn" onClick={() => navigate('work')}>全部 <ArrowRight size={13} /></button>
+                <button className="text-btn" onClick={() => navigate('work')}>查看全部 <ArrowRight size={13} /></button>
             </div>
             <div className="followup-list">
               {activeTasks.slice(0, 3).map((task) => (

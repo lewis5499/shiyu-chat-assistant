@@ -16,6 +16,9 @@ extraResources:
     to: demo-media
   - from: build/icon.png
     to: icon.png
+extraFiles:
+  - from: 启动拾语-兼容模式.cmd
+    to: 启动拾语-兼容模式.cmd
 win:
   executableName: ShiYu
   icon: build/icon.ico

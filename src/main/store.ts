@@ -64,6 +64,79 @@ function invalidWorkspace(reason: string): never {
   throw new Error(`聊天数据格式不完整：${reason}`);
 }
 
+const finiteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const stringArray = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === 'string');
+const oneOf = (value: unknown, options: readonly string[]) => typeof value === 'string' && options.includes(value);
+
+function validProgressItem(item: any): boolean {
+  return isRecord(item) && typeof item.id === 'string' && typeof item.title === 'string' && typeof item.detail === 'string'
+    && oneOf(item.status, ['done', 'doing', 'todo', 'blocked']) && stringArray(item.evidenceIds)
+    && (item.owner === undefined || typeof item.owner === 'string')
+    && (item.dueLabel === undefined || typeof item.dueLabel === 'string')
+    && (item.project === undefined || typeof item.project === 'string')
+    && (item.dueAt === undefined || finiteNumber(item.dueAt));
+}
+
+function validKeyPoint(item: any): boolean {
+  return isRecord(item) && typeof item.id === 'string' && typeof item.title === 'string' && typeof item.detail === 'string'
+    && stringArray(item.evidenceIds) && typeof item.category === 'string'
+    && oneOf(item.importance, ['high', 'medium', 'low']) && typeof item.isNew === 'boolean';
+}
+
+function validHighlight(item: any): boolean {
+  return isRecord(item) && typeof item.title === 'string' && typeof item.text === 'string' && typeof item.messageId === 'string'
+    && typeof item.senderName === 'string' && typeof item.tag === 'string' && finiteNumber(item.timestamp);
+}
+
+function validReport(report: any): boolean {
+  if (!isRecord(report)) return false;
+  if (!['day', 'week', 'month', 'year', 'custom'].includes(report.periodType)) return false;
+  if (!['local', 'deepseek'].includes(report.engine)) return false;
+  if (![report.id, report.periodKey, report.scopeKey, report.chatScopeLabel, report.title, report.headline, report.overview,
+    report.keyTakeaway, report.contextNote].every((value) => typeof value === 'string')) return false;
+  if (![report.start, report.end, report.generatedAt, report.messageCount, report.deltaCount, report.sourceMaxTs, report.version]
+    .every(finiteNumber)) return false;
+  if (!stringArray(report.chatIds) || !stringArray(report.newContent) || !stringArray(report.risks) || !stringArray(report.sourceMessageIds)) return false;
+  if (report.coveredMessageIds !== undefined && !stringArray(report.coveredMessageIds)) return false;
+  if (!Array.isArray(report.progress) || !report.progress.every(validProgressItem)) return false;
+  if (!Array.isArray(report.keyPoints) || !report.keyPoints.every(validKeyPoint)) return false;
+  if (!Array.isArray(report.highlights) || !report.highlights.every(validHighlight)) return false;
+  if (!Array.isArray(report.topics) || !report.topics.every((topic: any) => isRecord(topic) && typeof topic.name === 'string' && finiteNumber(topic.weight) && finiteNumber(topic.count))) return false;
+  if (!Array.isArray(report.keywords) || !report.keywords.every((keyword: any) => isRecord(keyword) && typeof keyword.word === 'string' && finiteNumber(keyword.count))) return false;
+  const trend = report.trend;
+  if (!isRecord(trend) || !oneOf(trend.direction, ['up', 'down', 'stable']) || !oneOf(trend.risk, ['low', 'medium', 'high'])
+    || !finiteNumber(trend.messageDelta) || !finiteNumber(trend.sentimentDelta) || !finiteNumber(trend.predictedMessages)
+    || typeof trend.nextPeriodLabel !== 'string' || typeof trend.forecast !== 'string' || !stringArray(trend.drivers)) return false;
+  const sentiment = report.sentiment;
+  if (!isRecord(sentiment) || !['positive', 'neutral', 'negative', 'temperature', 'warmth', 'stress'].every((key) => finiteNumber(sentiment[key]))
+    || typeof sentiment.toneLabel !== 'string' || typeof sentiment.note !== 'string' || !Array.isArray(sentiment.daily)) return false;
+  if (!sentiment.daily.every((day: any) => isRecord(day) && typeof day.date === 'string' && finiteNumber(day.value) && finiteNumber(day.volume))) return false;
+  if (sentiment.previousTemperature !== undefined && !finiteNumber(sentiment.previousTemperature)) return false;
+  return true;
+}
+
+function validContext(context: any): boolean {
+  if (!isRecord(context) || typeof context.chatId !== 'string' || typeof context.rollingSummary !== 'string'
+    || !finiteNumber(context.coveredUntil) || !finiteNumber(context.coveredMessageCount)
+    || !finiteNumber(context.version) || typeof context.initialComplete !== 'boolean') return false;
+  if (context.coveredMessageIds !== undefined && !stringArray(context.coveredMessageIds)) return false;
+  if (context.updatedAt !== null && !finiteNumber(context.updatedAt)) return false;
+  if (!Array.isArray(context.facts) || !context.facts.every((fact: any) => isRecord(fact) && typeof fact.id === 'string'
+    && typeof fact.text === 'string' && oneOf(fact.kind, ['person', 'preference', 'event', 'topic']) && finiteNumber(fact.addedAt))) return false;
+  return stringArray(context.themes);
+}
+
+function validDigest(digest: any): boolean {
+  if (!isRecord(digest) || typeof digest.id !== 'string' || typeof digest.chatId !== 'string'
+    || !finiteNumber(digest.createdAt) || !finiteNumber(digest.fromTs) || !finiteNumber(digest.toTs) || !finiteNumber(digest.messageCount)
+    || !['local', 'deepseek'].includes(digest.engine) || !['baseline', 'incremental'].includes(digest.mode)
+    || typeof digest.headline !== 'string' || typeof digest.summary !== 'string'
+    || typeof digest.sentimentLabel !== 'string' || !finiteNumber(digest.temperature)
+    || !stringArray(digest.newTopics) || !stringArray(digest.nextFocus) || !stringArray(digest.evidenceIds)) return false;
+  return Array.isArray(digest.keyPoints) && digest.keyPoints.every((point: any) => isRecord(point) && typeof point.title === 'string'
+    && typeof point.detail === 'string' && typeof point.isNew === 'boolean' && stringArray(point.evidenceIds));
+}
+
 /** Validate data arriving from disk or a workspace backup before the UI depends on it. */
 export function validateWorkspace(raw: unknown): Workspace {
   if (!isRecord(raw)) invalidWorkspace('最外层不是对象');
@@ -72,7 +145,7 @@ export function validateWorkspace(raw: unknown): Workspace {
   if (!raw.messages.every((m: unknown) => isRecord(m)
     && typeof m.id === 'string' && typeof m.chatId === 'string'
     && typeof m.senderName === 'string' && typeof m.type === 'string'
-    && typeof m.text === 'string' && typeof m.timestamp === 'number' && Number.isFinite(m.timestamp))) invalidWorkspace('消息列表中有无效项目');
+    && typeof m.text === 'string' && finiteNumber(m.timestamp))) invalidWorkspace('消息列表中有无效项目');
   for (const key of ['tasks', 'reports', 'digests', 'questions', 'exports'] as const) {
     if (raw[key] !== undefined && !Array.isArray(raw[key])) invalidWorkspace(`${key} 不是列表`);
   }
@@ -80,31 +153,25 @@ export function validateWorkspace(raw: unknown): Workspace {
   if (raw.selfName !== undefined && typeof raw.selfName !== 'string') invalidWorkspace('用户名称格式无效');
   if (raw.selfId !== undefined && typeof raw.selfId !== 'string') invalidWorkspace('用户标识格式无效');
   if (Array.isArray(raw.tasks)) {
-    if (!raw.tasks.every((t: unknown) => isRecord(t) && typeof t.id === 'string' && typeof t.title === 'string' && typeof t.status === 'string')) invalidWorkspace('待办事项中有无效项目');
+    if (!raw.tasks.every((t: unknown) => isRecord(t) && typeof t.id === 'string' && typeof t.title === 'string'
+      && typeof t.detail === 'string' && oneOf(t.status, ['todo', 'doing', 'done', 'blocked'])
+      && Array.isArray(t.sourceMessageIds) && t.sourceMessageIds.every((id: unknown) => typeof id === 'string'))) invalidWorkspace('待办事项中有无效项目');
   }
-  if (Array.isArray(raw.reports)) {
-    if (!raw.reports.every((r: unknown) => isRecord(r)
-      && typeof r.id === 'string' && typeof r.title === 'string' && typeof r.headline === 'string'
-      && Array.isArray(r.progress) && Array.isArray(r.keyPoints) && Array.isArray(r.topics)
-      && Array.isArray(r.keywords) && Array.isArray(r.highlights) && Array.isArray(r.newContent)
-      && Array.isArray(r.risks) && isRecord(r.trend) && isRecord(r.sentiment)
-      && Array.isArray(r.sentiment.daily) && Array.isArray(r.sourceMessageIds))) invalidWorkspace('总结报告中有无效项目');
-  }
-  if (Array.isArray(raw.digests)) {
-    if (!raw.digests.every((d: unknown) => isRecord(d)
-      && typeof d.id === 'string' && typeof d.chatId === 'string'
-      && Array.isArray(d.keyPoints) && Array.isArray(d.newTopics)
-      && Array.isArray(d.nextFocus) && Array.isArray(d.evidenceIds))) invalidWorkspace('聊天总结中有无效项目');
-  }
+  if (Array.isArray(raw.reports) && !raw.reports.every(validReport)) invalidWorkspace('总结报告中有无效项目');
+  if (Array.isArray(raw.digests) && !raw.digests.every(validDigest)) invalidWorkspace('聊天总结中有无效项目');
   if (raw.contexts !== undefined) {
     for (const context of Object.values(raw.contexts as Record<string, any>)) {
-      if (!isRecord(context) || !Array.isArray(context.facts) || !Array.isArray(context.themes)) invalidWorkspace('聊天上下文中有无效项目');
+      if (!validContext(context)) invalidWorkspace('聊天上下文中有无效项目');
     }
   }
   if (Array.isArray(raw.questions)) {
     if (!raw.questions.every((q: unknown) => isRecord(q)
       && typeof q.id === 'string' && typeof q.question === 'string' && typeof q.answer === 'string'
-      && Array.isArray(q.citedMessageIds) && Array.isArray(q.followUps) && isRecord(q.scope))) invalidWorkspace('提问记录中有无效项目');
+      && finiteNumber(q.createdAt) && oneOf(q.engine, ['local', 'deepseek'])
+      && Array.isArray(q.citedMessageIds) && q.citedMessageIds.every((id: unknown) => typeof id === 'string')
+      && stringArray(q.followUps) && isRecord(q.scope)
+      && finiteNumber(q.scope.start) && finiteNumber(q.scope.end) && typeof q.scope.label === 'string'
+      && (q.scope.chatIds === null || stringArray(q.scope.chatIds)))) invalidWorkspace('提问记录中有无效项目');
   }
   if (Array.isArray(raw.exports)) {
     if (!raw.exports.every((e: unknown) => isRecord(e) && typeof e.fileName === 'string' && typeof e.path === 'string')) invalidWorkspace('导出记录中有无效项目');
@@ -160,11 +227,9 @@ export class AppStore {
           try { fs.rmSync(path.join(this.dataDir, name), { recursive: true, force: true }); } catch { /* best effort */ }
         }
       }
-      if (fs.existsSync(this.mediaDir)) {
-        for (const name of previous) {
-          try { fs.rmSync(path.join(this.dataDir, name), { recursive: true, force: true }); } catch { /* best effort */ }
-        }
-      }
+      // Older builds could leave a media.previous-* folder after a crash. Keep it when
+      // the main media folder exists: it is the only remaining copy of the old workspace's
+      // attachments and may be needed for manual recovery.
     } catch {
       // Directory recovery is best effort; normal data loading still runs below.
     }
@@ -204,7 +269,7 @@ export class AppStore {
         }
       }
     }
-    if (mainDamaged && fs.existsSync(this.workspaceBackupPath)) {
+    if (fs.existsSync(this.workspaceBackupPath)) {
       try {
         const restored = validateWorkspace(JSON.parse(fs.readFileSync(this.workspaceBackupPath, 'utf8')) as unknown);
         this.workspace = restored;
@@ -221,6 +286,8 @@ export class AppStore {
     });
     this.workspace = fresh;
     this.save();
+    // A damaged main file but no usable backup (or a true first run) falls back to demo.
+    void mainDamaged;
     return fresh;
   }
 

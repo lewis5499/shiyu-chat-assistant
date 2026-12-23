@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../context';
+import { contextDeltaMessages } from '../../shared/coverage';
 import { Avatar, PlatformBadge, cx } from '../components';
 import { formatDateTime, formatRelativeTime, toDateKey } from '../../shared/periods';
 import type { Chat } from '../../shared/types';
@@ -50,7 +51,7 @@ export default function Sidebar() {
       const ctx = workspace.contexts[c.id];
       const total = countByChat.get(c.id) || 0;
       if (!ctx?.initialComplete) pendingByChat.set(c.id, total);
-      else pendingByChat.set(c.id, workspace.messages.filter((m) => m.chatId === c.id && m.timestamp > ctx.coveredUntil).length);
+      else pendingByChat.set(c.id, contextDeltaMessages(workspace.messages.filter((m) => m.chatId === c.id), ctx).length);
     }
     return { lastByChat, countByChat, pendingByChat };
   }, [workspace.messages, workspace.chats, workspace.contexts]);
@@ -88,7 +89,7 @@ export default function Sidebar() {
           {query && <button type="button" onClick={() => setQuery('')} aria-label="清空搜索"><X size={13} /></button>}
         </div>
         <div className="sidebar-filter segmented">
-          {([['all', '全部'], ['work', '工作'], ['personal', '生活']] as [SidebarFilter, string][]).map(([key, label]) => (
+            {([['all', '全部'], ['work', '工作'], ['personal', '私人']] as [SidebarFilter, string][]).map(([key, label]) => (
             <button key={key} className={filter === key ? 'active' : ''} onClick={() => setFilter(key)}>{label}</button>
           ))}
         </div>

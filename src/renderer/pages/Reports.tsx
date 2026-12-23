@@ -46,6 +46,7 @@ import {
   shiftPeriod,
   toDateKey,
 } from '../../shared/periods';
+import { reportDeltaMessages } from '../../shared/coverage';
 import type { PeriodType, Report } from '../../shared/types';
 import { reportToMarkdown } from '../../shared/reportFormat';
 
@@ -94,9 +95,9 @@ function aggregateVolume(daily: { date: string; volume: number }[]) {
 }
 
 const DIRECTION_META = {
-  up: { label: '上行', icon: ArrowUpRight, className: 'trend-up' },
-  down: { label: '放缓', icon: ArrowDownRight, className: 'trend-down' },
-  stable: { label: '平稳', icon: Minus, className: 'trend-stable' },
+  up: { label: '变多', icon: ArrowUpRight, className: 'trend-up' },
+  down: { label: '变少', icon: ArrowDownRight, className: 'trend-down' },
+  stable: { label: '持平', icon: Minus, className: 'trend-stable' },
 } as const;
 
 export default function Reports() {
@@ -143,9 +144,7 @@ export default function Reports() {
     ),
     [workspace.messages, period.start, period.end, chatIds.join('|')],
   );
-  const freshCount = report
-    ? scopeMessages.filter((m) => m.timestamp > report.sourceMaxTs).length
-    : 0;
+  const freshCount = report ? reportDeltaMessages(scopeMessages, report).length : 0;
   const prev = previousPeriod(period);
   const prevMessagesCount = workspace.messages.filter(
     (m) => chatIds.includes(m.chatId) && m.timestamp >= prev.start && m.timestamp < prev.end,
@@ -350,7 +349,7 @@ export default function Reports() {
                       </div>
                       {report.progress.length > 5 && (
                         <button className="expand-row-btn" onClick={() => setShowAllProgress((v) => !v)}>
-                          {showAllProgress ? '收起到前 5 项' : `展开其余 ${report.progress.length - 5} 项`}
+                          {showAllProgress ? '收起，只显示前 5 项' : `展开其余 ${report.progress.length - 5} 项`}
                         </button>
                       )}
                     </>

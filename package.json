@@ -15,7 +15,7 @@
     "start": "electron .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "dist": "npm run build && electron-builder --win nsis portable",
+    "dist": "npm run build && electron-builder --win nsis portable && node scripts/package-assets.mjs",
     "dist:dir": "npm run build && electron-builder --win dir"
   },
   "dependencies": {},

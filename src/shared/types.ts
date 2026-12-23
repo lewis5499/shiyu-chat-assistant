@@ -74,6 +74,8 @@ export interface ChatContext {
   chatId: string;
   coveredUntil: number;
   coveredMessageCount: number;
+  /** Exact IDs already included; missing only in older saved data. */
+  coveredMessageIds?: string[];
   rollingSummary: string;
   facts: MemoryFact[];
   themes: string[];
@@ -162,6 +164,8 @@ export interface Report {
   deltaCount: number;
   previousReportId?: string;
   sourceMaxTs: number;
+  /** Exact IDs of messages covered by this version. */
+  coveredMessageIds?: string[];
   version: number;
   title: string;
   headline: string;

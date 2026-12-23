@@ -49,7 +49,7 @@ export function reportToMarkdown(report: Report): string {
   lines.push(`关键词：${report.keywords.slice(0, 14).map((k) => `${k.word}(${k.count})`).join('、') || '暂无'}`);
   lines.push('');
   lines.push('## 趋势预测');
-  lines.push(`- 方向：${report.trend.direction === 'up' ? '上行' : report.trend.direction === 'down' ? '放缓' : '平稳'}`);
+  lines.push(`- 方向：${report.trend.direction === 'up' ? '变多' : report.trend.direction === 'down' ? '变少' : '持平'}`);
   lines.push(`- 消息量较上期：${report.trend.messageDelta >= 0 ? '+' : ''}${report.trend.messageDelta}%；情绪温度变化：${report.trend.sentimentDelta >= 0 ? '+' : ''}${report.trend.sentimentDelta}`);
   lines.push(`- 预测：${report.trend.forecast}`);
   lines.push(`- 依据：${report.trend.drivers.join('；')}`);

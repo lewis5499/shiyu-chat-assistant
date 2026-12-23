@@ -131,7 +131,7 @@ export default function Work() {
                     ))}
                     {hidden > 0 && (
                       <button className="show-more-btn" onClick={() => setShowAllDone(true)}>
-                        显示其余 {hidden} 项已完成
+                        再显示 {hidden} 项已完成
                       </button>
                     )}
                     {list.length === 0 && <div className="kanban-empty">还没有事项</div>}

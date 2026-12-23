@@ -144,12 +144,6 @@ export default function Settings() {
         <div>
           <h1>设置</h1>
         </div>
-        <div className="page-actions">
-          <span className={cx('connection-pill', settings.hasKey ? 'online' : 'local')}>
-            <i />
-            {settings.hasKey ? '已配置 DeepSeek' : '尚未配置 DeepSeek'}
-          </span>
-        </div>
       </div>
 
       <div className="page-body">
@@ -163,7 +157,7 @@ export default function Settings() {
                 </div>
                 <span className={cx('engine-badge', settings.hasKey ? 'engine-ai' : 'engine-local')}>
                   {settings.hasKey ? <Sparkles size={11} /> : <span className="engine-dot" />}
-                  {settings.hasKey ? 'API Key 已保存' : '还没有填写 API Key'}
+                  {settings.hasKey ? '已配置 DeepSeek' : '尚未配置 DeepSeek'}
                 </span>
               </div>
               <div className="settings-form-grid">
@@ -239,7 +233,7 @@ export default function Settings() {
                   </button>
                   <button className="btn primary" onClick={() => saveAndMaybeTest(true)} disabled={!!busy}>
                     {busy === 'save' || busy === 'test' ? <span className="spinner" /> : <Check size={15} />}
-                    {dirty || !settings.hasKey ? '保存并测试连接' : '重新保存并测试'}
+                    {dirty || !settings.hasKey ? '保存并测试连接' : '重新保存并测试连接'}
                   </button>
                 </div>
               </div>
@@ -251,17 +245,6 @@ export default function Settings() {
                 <p><strong>在这台电脑上：</strong>导入、统计、查找和导出都在本机完成。</p>
                 <p><strong>DeepSeek：</strong>只有你主动生成总结、提问或生成回复时，才会把所选范围内的文字发送给 DeepSeek。图片、语音、视频、文件和 API Key 都不会发送。</p>
                 <p><strong>请注意：</strong>AI 可能会说错，请以原始聊天记录为准。请只处理你本人或已获授权的聊天记录。</p>
-                <div className="details-links">
-                  {[
-                    ['WeLink', 'https://github.com/runzhliu/welink'],
-                    ['WeChatMsg', 'https://github.com/LC044/WeChatMsg'],
-                    ['QQ Chat Exporter', 'https://github.com/shuakami/qq-chat-exporter'],
-                    ['ChatLab 格式', 'https://docs.chatlab.fun/standard/chatlab-format'],
-                  ].map(([name, url]) => (
-                    <button key={name} className="link-btn" onClick={() => window.shiyu.openExternal(url)}>{name} <ExternalLink size={11} /></button>
-                  ))}
-                </div>
-                <p className="details-note">界面参考了本机的 GeoPig+（管线仪）和测斜仪 Electron 工具，采用了蓝灰色调、紧凑的字号和分栏布局。</p>
               </div>
             </details>
           </div>
@@ -271,7 +254,7 @@ export default function Settings() {
               <div className="inspector-head"><h3>本机数据</h3>{workspace.demo && <span className="demo-badge">演示工作区</span>}</div>
               <div className="data-path-box">
                 <FolderOpen size={15} />
-                <span title={dataDir}>{dataDir}</span>
+                <span title={dataDir}>{displayDataPath(dataDir)}</span>
                 <button className="icon-btn inline" title="复制数据文件夹路径" onClick={async () => { await navigator.clipboard.writeText(dataDir); toast('数据文件夹路径已复制。', 'success'); }}><Copy size={13} /></button>
               </div>
               <div className="data-stats-grid">
@@ -364,4 +347,10 @@ export default function Settings() {
 
 function FileSearchIcon() {
   return <HardDrive size={18} />;
+}
+
+function displayDataPath(dir: string): string {
+  return dir
+    .replace(/^[A-Za-z]:\\Users\\[^\\]+\\AppData\\Roaming(?=\\|$)/i, '%APPDATA%')
+    .replace(/^[A-Za-z]:\\Users\\[^\\]+(?=\\|$)/i, '%USERPROFILE%');
 }

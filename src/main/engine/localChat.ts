@@ -6,6 +6,7 @@ import type {
   Message,
 } from '../../shared/types';
 import { formatFullDateTime, overlapDurationDays } from '../../shared/periods';
+import { contextDeltaMessages } from '../../shared/coverage';
 import {
   buildSentimentSummary,
   buildTopics,
@@ -35,8 +36,7 @@ export function emptyContext(chatId: string): ChatContext {
 }
 
 export function newMessagesForContext(messages: Message[], context: ChatContext): Message[] {
-  if (!context.initialComplete) return messages;
-  return messages.filter((m) => m.timestamp > context.coveredUntil);
+  return contextDeltaMessages(messages, context);
 }
 
 const FACT_HINTS = /(喜欢|不喜欢|偏好|习惯|过敏|不吃|爱喝|最爱|生日|住在|老家|家乡|决定|确定|定了|计划|下周|以后|负责|擅长|担心|希望)/;
@@ -92,7 +92,7 @@ export function generateLocalChatDigest(input: LocalChatDigestInput): {
 } {
   const now = input.now ?? Date.now();
   const { chat, context, delta, selfName, knownNames } = input;
-  const mode: ChatDigest['mode'] = context.initialComplete ? 'incremental' : 'baseline';
+  const mode: ChatDigest['mode'] = context.initialComplete && Array.isArray(context.coveredMessageIds) ? 'incremental' : 'baseline';
   const previousAll = input.previousMessages || [];
   const prevText = previousAll.map((m) => m.text).join('\n');
   const progress = extractProgress(delta, { selfName, knownNames, limit: 4 });
@@ -145,6 +145,7 @@ export function generateLocalChatDigest(input: LocalChatDigestInput): {
   const addedFacts = extractFacts(delta, context.facts);
   const nextFacts = [...context.facts, ...addedFacts].slice(-24);
   const nextThemes = [...new Set([...context.themes, ...currentThemes])].slice(-8);
+  const nextCoveredIds = [...new Set([...(context.coveredMessageIds || []), ...delta.map((m) => m.id)])];
   const rollingAddition = `【${formatFullDateTime(now).slice(0, 16)}｜${mode === 'baseline' ? '第一次总结' : `新增 ${delta.length} 条消息`}】${headline}${summary}`;
   const nextRolling = context.rollingSummary
     ? `${context.rollingSummary}\n${rollingAddition}`.slice(-2400)
@@ -177,7 +178,8 @@ export function generateLocalChatDigest(input: LocalChatDigestInput): {
   const nextContext: ChatContext = {
     ...context,
     coveredUntil: Math.max(context.coveredUntil, toTs),
-    coveredMessageCount: context.coveredMessageCount + delta.length,
+    coveredMessageCount: nextCoveredIds.length,
+    coveredMessageIds: nextCoveredIds,
     rollingSummary: nextRolling,
     facts: nextFacts,
     themes: nextThemes,

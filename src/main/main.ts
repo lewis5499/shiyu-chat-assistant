@@ -104,6 +104,63 @@ function errorMessage(error: unknown): string {
   return String(error);
 }
 
+function listFilesRecursive(dir: string, base = dir): string[] {
+  if (!fs.existsSync(dir)) return [];
+  const out: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...listFilesRecursive(full, base));
+    else if (entry.isFile()) out.push(path.relative(base, full));
+  }
+  return out;
+}
+
+function copyImportMediaToLive(stagingDir: string, mediaDir: string): string[] {
+  const copied: string[] = [];
+  try {
+    for (const rel of listFilesRecursive(stagingDir)) {
+      const target = path.join(mediaDir, rel);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.copyFileSync(path.join(stagingDir, rel), target);
+      copied.push(target);
+    }
+  } catch (error) {
+    for (const target of copied) { try { fs.rmSync(target, { force: true }); } catch { /* best effort */ } }
+    throw error;
+  }
+  return copied;
+}
+
+function cleanupUnreferencedMedia(workspace: Workspace, mediaDir: string): void {
+  const referenced = new Set(
+    workspace.messages
+      .map((m) => m.mediaRef?.replace(/\\/g, '/').replace(/^\.?\//, ''))
+      .filter((value): value is string => !!value),
+  );
+  const files = listFilesRecursive(mediaDir);
+  for (const rel of files) {
+    const normalized = rel.replace(/\\/g, '/');
+    if (!referenced.has(normalized)) {
+      try { fs.rmSync(path.join(mediaDir, rel), { force: true }); } catch { /* best effort */ }
+    }
+  }
+  const removeEmpty = (dir: string): boolean => {
+    let empty = true;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!removeEmpty(full)) empty = false;
+        if (!empty) continue;
+        try { fs.rmdirSync(full); } catch { empty = false; }
+      } else {
+        empty = false;
+      }
+    }
+    return empty;
+  };
+  try { removeEmpty(mediaDir); } catch { /* best effort */ }
+}
+
 function registerHandler(channel: string, handler: (...args: any[]) => unknown | Promise<unknown>): void {
   ipcMain.handle(channel, async (_event, ...args) => {
     try {
@@ -197,6 +254,9 @@ function registerIpc(): void {
     } else {
       result = generateLocalSummaryInWorkspace(ws, period, scopeKey, { force: req.force, now });
     }
+    if (store.getWorkspace() !== ws) {
+      throw new Error('等待结果期间聊天数据发生了变化，这次总结没有保存，请重新生成。');
+    }
     if (!result.reused) syncContextsAfterReport(ws, period, scopeKey, now);
     store.save();
     return result;
@@ -209,6 +269,9 @@ function registerIpc(): void {
     const result = config
       ? await generateDeepSeekChatSummaryInWorkspace(ws, req.chatId, config, { now })
       : generateLocalChatSummaryInWorkspace(ws, req.chatId, { now });
+    if (store.getWorkspace() !== ws) {
+      throw new Error('等待结果期间聊天数据发生了变化，这次聊天总结没有保存，请重新生成。');
+    }
     if (!result.unchanged) store.save();
     return result;
   });
@@ -236,6 +299,9 @@ function registerIpc(): void {
         retrievalCount: retrieval.matchedCount,
       };
     }
+    if (store.getWorkspace() !== ws) {
+      throw new Error('等待回答期间聊天数据发生了变化，这次提问没有保存，请重新提问。');
+    }
     ws.questions.push(entry);
     if (ws.questions.length > 60) ws.questions = ws.questions.slice(-60);
     ws.updatedAt = now;
@@ -260,7 +326,6 @@ function registerIpc(): void {
   });
 
   registerHandler('archive:create', async (opts: ArchiveOptions) => {
-    const ws = store.getWorkspace();
     const stamp = new Date();
     const stampStr = `${stamp.getFullYear()}${String(stamp.getMonth() + 1).padStart(2, '0')}${String(stamp.getDate()).padStart(2, '0')}_${String(stamp.getHours()).padStart(2, '0')}${String(stamp.getMinutes()).padStart(2, '0')}`;
     const defaultName = opts.defaultFileName || `拾语归档_${stampStr}.zip`;
@@ -277,9 +342,10 @@ function registerIpc(): void {
       if (res.canceled || !res.filePath) return { canceled: true };
       outputPath = res.filePath.toLowerCase().endsWith('.zip') ? res.filePath : `${res.filePath}.zip`;
     }
-    const record = buildArchive(ws, store.mediaDir, opts, outputPath);
-    ws.exports.unshift(record);
-    if (ws.exports.length > 30) ws.exports = ws.exports.slice(0, 30);
+    const current = store.getWorkspace();
+    const record = buildArchive(current, store.mediaDir, opts, outputPath);
+    current.exports.unshift(record);
+    if (current.exports.length > 30) current.exports = current.exports.slice(0, 30);
     store.save();
     return { canceled: false, record };
   });
@@ -360,6 +426,10 @@ function registerIpc(): void {
   registerWorkspaceHandler('import:commit', async (req: ImportCommitRequest) => {
     const pending = pendingImports.get(req.token);
     if (!pending) throw new Error('导入预览已过期，请重新选择文件。');
+    if (Date.now() - pending.createdAt > 30 * 60_000) {
+      pendingImports.delete(req.token);
+      throw new Error('导入预览已经超过 30 分钟，请重新选择文件。');
+    }
     if (!req.selfSenderId) throw new Error('请选择“哪一位是你”，以便正确区分本人发言。');
     const senderExists = pending.parsed.chats.some((chat) => chat.messages.some((m) => m.senderId === req.selfSenderId));
     if (!senderExists) throw new Error('你在预览中选择的本人身份不在这个文件里，请重新选择文件。');
@@ -372,49 +442,32 @@ function registerIpc(): void {
       workspace: store.getWorkspace(),
     });
 
-    if (req.replaceDemo) {
-      // Build the new workspace and its media in staging areas first. The existing data is
-      // only swapped in after every file has been read, validated and written successfully.
-      const stagingMediaDir = `${store.mediaDir}.importing-${randomUUID()}`;
-      const backupMediaDir = `${store.mediaDir}.previous-${randomUUID()}`;
-      const previousWorkspace = store.getWorkspace();
-      let swapped = false;
-      let result: ReturnType<typeof commitParsedImport>;
-      try {
-        const draft = structuredClone(previousWorkspace);
-        result = commitParsedImport(draft, stagingMediaDir, pending.parsed, {
-          selfSenderId: req.selfSenderId,
-          replaceDemo: true,
-          now,
-        });
-        fs.mkdirSync(stagingMediaDir, { recursive: true });
-        fs.renameSync(store.mediaDir, backupMediaDir);
-        swapped = true;
-        fs.renameSync(stagingMediaDir, store.mediaDir);
-        store.replaceWorkspace(result.workspace);
-      } catch (error) {
-        if (swapped) {
-          try { fs.rmSync(store.mediaDir, { recursive: true, force: true }); } catch { /* best effort */ }
-          try { if (fs.existsSync(backupMediaDir)) fs.renameSync(backupMediaDir, store.mediaDir); } catch { /* best effort */ }
-          try { store.replaceWorkspace(previousWorkspace); } catch { /* rollback attempted */ }
-        }
-        try { if (fs.existsSync(stagingMediaDir)) fs.rmSync(stagingMediaDir, { recursive: true, force: true }); } catch { /* best effort */ }
-        throw error;
+    // Build and verify the new workspace in memory, then copy new media into the live
+    // media folder. Existing media is never moved or deleted before workspace.json has
+    // been atomically replaced, so a crash at any point leaves the old workspace usable.
+    const stagingMediaDir = `${store.mediaDir}.importing-${randomUUID()}`;
+    let copiedTargets: string[] = [];
+    let result: ReturnType<typeof commitParsedImport> | undefined;
+    try {
+      const draft = structuredClone(store.getWorkspace());
+      result = commitParsedImport(draft, stagingMediaDir, pending.parsed, {
+        selfSenderId: req.selfSenderId,
+        replaceDemo: req.replaceDemo,
+        now,
+      });
+      copiedTargets = copyImportMediaToLive(stagingMediaDir, store.mediaDir);
+      store.replaceWorkspace(result.workspace);
+      if (req.replaceDemo) {
+        try { cleanupUnreferencedMedia(store.getWorkspace(), store.mediaDir); } catch { /* old files can be cleaned later */ }
       }
-      pendingImports.delete(req.token);
-      try { fs.rmSync(backupMediaDir, { recursive: true, force: true }); } catch { /* old media cleanup is best effort */ }
-      return response(result!);
+    } catch (error) {
+      for (const target of copiedTargets) { try { fs.rmSync(target, { force: true }); } catch { /* best effort */ } }
+      throw error;
+    } finally {
+      try { fs.rmSync(stagingMediaDir, { recursive: true, force: true }); } catch { /* best effort */ }
     }
-
-    const draft = structuredClone(store.getWorkspace());
-    const result = commitParsedImport(draft, store.mediaDir, pending.parsed, {
-      selfSenderId: req.selfSenderId,
-      replaceDemo: false,
-      now,
-    });
     pendingImports.delete(req.token);
-    store.replaceWorkspace(result.workspace);
-    return response(result);
+    return response(result!);
   });
 
   registerHandler('import:cancel', async (req: { token: string }) => {

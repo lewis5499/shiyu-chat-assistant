@@ -259,6 +259,7 @@ export function generateLocalReport(input: LocalReportInput): Report {
     deltaCount: input.deltaCount,
     previousReportId: previousReport?.id,
     sourceMaxTs: messages.reduce((max, m) => Math.max(max, m.timestamp), 0),
+    coveredMessageIds: messages.map((m) => m.id),
     version: (previousReport?.version || 0) + 1,
     title: `${reportTitle(period)}${empty ? ' · 暂无记录' : ''}`,
     headline,

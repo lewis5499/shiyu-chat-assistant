@@ -127,7 +127,7 @@ export default function ImportModal({
       <section className="import-section">
         <div className="import-section-head">
           <div><strong><UserRound size={14} /> 哪一位是你？</strong></div>
-          {preview.isShiyuArchive && <span className="badge-soft"><ShieldCheck size={11} /> 文件里已经写着哪一位是你</span>}
+          {preview.isShiyuArchive && <span className="badge-soft"><ShieldCheck size={11} /> 文件里已经标明了你是谁</span>}
         </div>
         {preview.isShiyuArchive && self ? (
           <div className="self-selected-archive">
