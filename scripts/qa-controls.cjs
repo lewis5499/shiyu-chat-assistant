@@ -66,7 +66,9 @@ async function main() {
     return { radius: s.borderRadius, position: s.position, options: el.querySelectorAll('.ui-select-option').length };
   }));
   await page.screenshot({ path: path.join(shotsDir, '01-model-menu.png') });
-  await page.locator('.ui-select-menu .ui-select-option').filter({ hasText: 'deepseek-reasoner' }).click();
+  const modelOptions = await page.locator('.ui-select-menu .ui-select-option').allInnerTexts();
+  console.log('model options:', modelOptions.map((text) => text.trim()));
+  await page.locator('.ui-select-menu .ui-select-option').filter({ hasText: 'deepseek-v4-pro' }).click();
   console.log('model after choose:', await combo.inputValue());
   await combo.click();
   await page.locator('.settings-form-grid .field > span').first().click();

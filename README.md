@@ -184,7 +184,7 @@ npm run dist:mac  # 仅在 macOS 上：Intel + Apple Silicon 通用 DMG 与 ZIP
 - 自动备份：每次 `save()` 同步刷新 `workspace.backup.json`；旧版自动示例和真实备份的迁移不会丢真实记录；
 - 静默安装与安装后版本冒烟、Electron 44 打包产物。
 
-> macOS 构建结果：GitHub Actions 的 `macos-15-intel` runner 已跑通 `npm ci`、40 项测试、Vite 构建、universal 打包和 DMG/ZIP 上传。已下载并核对 DMG/ZIP 的 SHA-256，确认 ZIP 内是 `拾语.app` 通用二进制（x64 + arm64）且包含图标与资源；DMG 含 UDIF 尾标识。**未签名、未公证、未在真实 Mac 上人工启动**，首次打开需右键 → 打开。直接读取 Windows 微信本机库和自动同步仅 Windows 4.x 支持；Mac 版请用「选择文件」导入。详见 [docs/MACOS_BUILD.md](docs/MACOS_BUILD.md) 与 [docs/RELEASE_CHECKSUMS-mac.txt](docs/RELEASE_CHECKSUMS-mac.txt)。
+> macOS 构建结果：GitHub Actions 的 `macos-15-intel` runner 已跑通 `npm ci`、40 项测试、Vite 构建、universal 打包和 DMG/ZIP 上传（[macOS 构建 job 158623558503](https://github.com/lewis5499/shiyu-chat-assistant/actions/runs/51344373146/job/158623558503)）。已下载并核对 DMG/ZIP 的 SHA-256，确认 ZIP 内是 `拾语.app` 通用二进制（x64 + arm64）且包含图标与资源；DMG 含 UDIF 尾标识。**未签名、未公证、未在真实 Mac 上人工启动**，首次打开需右键 → 打开。直接读取 Windows 微信本机库和自动同步仅 Windows 4.x 支持；Mac 版请用「选择文件」导入。详见 [docs/MACOS_BUILD.md](docs/MACOS_BUILD.md) 与 [docs/RELEASE_CHECKSUMS-mac.txt](docs/RELEASE_CHECKSUMS-mac.txt)。
 
 详见 [docs/TEST_REPORT.md](docs/TEST_REPORT.md)。
 

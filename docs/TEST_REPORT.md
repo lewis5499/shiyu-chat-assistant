@@ -155,7 +155,7 @@
 - Windows 实机验证：最小化后 `IsWindowVisible=false`、进程仍存活；再次从桌面快捷方式启动后窗口恢复可见；关闭窗口仍会退出。
 - **macOS 适配**：窗口 `hiddenInset` + 红绿灯左侧留白；macOS 标准应用菜单（关于/隐藏/退出、撤销/复制/粘贴/全选）；系统字体与拼音回退；`app.dock` 与托盘联动；`window:set-theme` 只在 Windows 调用 `setTitleBarOverlay`。生成 `build/icon.icns`、`build/entitlements.mac.plist`，配置 `mac.target: dmg + zip` 的 universal 构建和 `npm run dist:mac`。
 - 新增 `scripts/build-macos.command`（在 Mac 上双击即可安装依赖、测试、构建通用 DMG）和 `.github/workflows/build-macos.yml`（macOS runner，手动触发/tag 触发，支持 secrets 签名与公证）；新增 [docs/MACOS_BUILD.md](MACOS_BUILD.md)。
-- **macOS 构建结果**：本机 Windows 上 `electron-builder --mac` 实测直接报 `Build for macOS is supported only on macOS`；改由 GitHub Actions 的 `macos-15-intel` runner 完成构建（run 51300948868 / job 158475589682）。该 job 在 macOS 上通过了 `npm ci`、39 项测试、Vite/esbuild 构建、universal 打包与 artifact 上传；已下载 DMG/ZIP 并核对 SHA-256，确认 ZIP 内是 `拾语.app`（`CAFEBABE` 通用 Mach-O，x64 + arm64 双架构，含 icon.icns/Info.plist/app.asar/随包资源），DMG 含 `koly` UDIF 尾标识。
+- **macOS 构建结果**：本机 Windows 上 `electron-builder --mac` 实测直接报 `Build for macOS is supported only on macOS`；改由 GitHub Actions 的 `macos-15-intel` runner 完成构建（首次 run 51300948868，更新模型名后 run 51344373146 / job 158623558503）。更新后的 job 在 macOS 上通过了 `npm ci`、40 项测试、Vite/esbuild 构建、universal 打包与 artifact 上传；已下载 DMG/ZIP 并核对 SHA-256，确认 ZIP 内是 `拾语.app`（`CAFEBABE` 通用 Mach-O，x64 + arm64 双架构，含 icon.icns/Info.plist/app.asar/随包资源），DMG 含 `koly` UDIF 尾标识。
 - **边界**：Mac 包为**未签名、未公证**的测试包（Release `v1.0.0-mac-unsigned`），**尚未在真实 Mac 桌面上双击、导入、生成总结或测试托盘等人工验收**；首次打开需要右键 → 打开。直接读取 Windows 微信本机库/自动同步仅在 Windows 4.x 可用，Mac 版使用文件导入。详见 [MACOS_BUILD.md](MACOS_BUILD.md)。
 
 ### 2.14 DeepSeek 模型名更新（2026-12-23）
@@ -166,6 +166,7 @@
 - 旧设置迁移：`deepseek-chat` → `deepseek-flash`，`deepseek-reasoner` → `deepseek-v4-pro`（保留原来的“思考”意图；如需低价可手动改为 Flash）。注意官方旧 `reasoner` 别名实际路由到 Flash 的思考模式，而拾语把旧 reasoner 选择迁移到了更强的 Pro；这是界面层选择，文档已说明。
 - 实测新版接口：`deepseek-flash` 非思考 JSON 请求、`deepseek-v4-pro` 思考 JSON 请求均返回合法 JSON；`deepseek-v4-pro` 在仅给 16 tokens 时会因思考占满而没有正文（`finish_reason=length`），因此新版 Pro 请求不设小上限，并在空正文时给出明确错误。
 - `tests/deepseek.test.ts` 新增模型名/思考参数断言（测试数 7），Mock 测试改用 `deepseek-flash`，并验证旧名迁移函数；自动化合计变为 **40**，全部通过。
+- `scripts/qa-controls.cjs` 实测设置页模型下拉只有 `deepseek-flash` 与 `deepseek-v4-pro`，可选择并关闭、无原生控件；`qa-screens.cjs` 重新拍摄 03–08 示例截图，08-settings 显示新的默认模型与说明文字。
 
 ## 3. Playwright 端到端结果
 

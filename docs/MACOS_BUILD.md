@@ -6,9 +6,9 @@
 
 本仓库已经通过 **GitHub Actions 的 macOS 15 Intel runner** 实际完成了 universal 构建，产物是未签名的测试包：
 
-- [`ShiYu-1.0.0-universal.dmg`](https://github.com/lewis5499/shiyu-chat-assistant/releases/download/v1.0.0-mac-unsigned/ShiYu-1.0.0-universal.dmg)（233,091,317 字节，约 223 MiB）
-- [`ShiYu-1.0.0-universal.zip`](https://github.com/lewis5499/shiyu-chat-assistant/releases/download/v1.0.0-mac-unsigned/ShiYu-1.0.0-universal.zip)（225,613,343 字节）
-- [Release 页面](https://github.com/lewis5499/shiyu-chat-assistant/releases/tag/v1.0.0-mac-unsigned) / [macOS 构建 job 158475589682](https://github.com/lewis5499/shiyu-chat-assistant/actions/runs/51300948868/job/158475589682)
+- [`ShiYu-1.0.0-universal.dmg`](https://github.com/lewis5499/shiyu-chat-assistant/releases/download/v1.0.0-mac-unsigned/ShiYu-1.0.0-universal.dmg)（233,091,312 字节，约 223 MiB）
+- [`ShiYu-1.0.0-universal.zip`](https://github.com/lewis5499/shiyu-chat-assistant/releases/download/v1.0.0-mac-unsigned/ShiYu-1.0.0-universal.zip)（225,613,457 字节）
+- [Release 页面](https://github.com/lewis5499/shiyu-chat-assistant/releases/tag/v1.0.0-mac-unsigned) / [macOS 构建 job 158623558503](https://github.com/lewis5499/shiyu-chat-assistant/actions/runs/51344373146/job/158623558503)
 - 下载后的副本也放在本机项目的 `release/` 与 `deliverables/` 中；校验值见 [RELEASE_CHECKSUMS-mac.txt](RELEASE_CHECKSUMS-mac.txt)。
 
 **尚未在真实 Mac 桌面上人工启动验收**，也没有 Apple Developer ID 签名或公证；首次打开需要右键 →「打开」。如果你要“双击就开”的正式分发版，见下面签名与公证一节。
