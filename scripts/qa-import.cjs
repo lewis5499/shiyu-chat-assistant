@@ -63,12 +63,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   }
   await page.locator('.rail').getByRole('button', { name: '导出', exact: true }).click();
   await page.waitForTimeout(400);
-  await page.locator('.page-actions').getByRole('button', { name: /导入聊天记录/ }).click();
+  await page.locator('.page-actions').getByRole('button', { name: /选择文件/ }).click();
   await page.waitForSelector('.modal');
   await page.waitForTimeout(350);
   await page.screenshot({ path: path.join(shotDir, 'import-preview.png') });
   console.log('modal:', await page.locator('.modal-header h2').textContent(), '| chat:', await page.locator('.import-summary h3').textContent());
-  console.log('self selected:', await page.locator('.self-select-wrap select').inputValue());
+  console.log('self selected:', (await page.locator('.self-select-wrap .ui-select-trigger').innerText()).trim());
   console.log('summary stats:', await page.locator('.import-summary-stats').innerText());
   const replaceButtons = page.locator('.replace-option');
   console.log('replace options:', await replaceButtons.count());

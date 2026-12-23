@@ -32,6 +32,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../context';
+import { VoicePlayer } from '../controls';
 import {
   Avatar,
   EmptyState,
@@ -320,7 +321,7 @@ function ChatTimeline({
                       {m.type === 'voice' && (
                         <div className="voice-block">
                           <div className="voice-label"><Mic size={14} /><span>语音 {prettyDuration(m.durationSec)}</span></div>
-                          {m.mediaRef ? <audio controls preload="none" src={window.shiyu.mediaUrl(m.mediaRef)} /> : <span className="media-missing-text">没有找到语音文件</span>}
+                          {m.mediaRef ? <VoicePlayer src={window.shiyu.mediaUrl(m.mediaRef)} durationSec={m.durationSec} /> : <span className="media-missing-text">没有找到语音文件</span>}
                         </div>
                       )}
                       {m.type === 'file' && (

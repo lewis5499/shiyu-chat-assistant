@@ -24,6 +24,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import { useApp } from '../context';
+import { DateField, SelectMenu } from '../controls';
 import {
   EmptyState,
   EngineBadge,
@@ -249,16 +250,14 @@ export default function Reports() {
             <div className="period-stepper">
               <button className="icon-btn border" onClick={() => shift(-1)} aria-label="上一周期"><ChevronLeft size={16} /></button>
               <div className="period-current">
-                <CalendarDays size={14} />
                 {type === 'custom' ? (
-                  <div className="period-current-text"><strong>{period.label}</strong></div>
+                  <><CalendarDays size={14} /><div className="period-current-text"><strong>{period.label}</strong></div></>
                 ) : (
-                  <input
-                    type="date"
-                    className="period-date-input"
-                    aria-label="选择日期"
+                  <DateField
+                    className="period-date-trigger"
+                    ariaLabel="选择日期"
                     value={anchorDate}
-                    onChange={(e) => e.target.value && setAnchorDate(e.target.value)}
+                    onChange={setAnchorDate}
                   />
                 )}
               </div>
@@ -268,17 +267,15 @@ export default function Reports() {
           <div className="report-toolbar-right">
             {type === 'custom' ? (
               <div className="date-range-pair">
-                <label><span>开始日期</span><input type="date" value={customStart} max={customEnd} onChange={(e) => setCustomStart(e.target.value)} /></label>
+                <label><span>开始日期</span><DateField value={customStart} max={customEnd} ariaLabel="开始日期" onChange={setCustomStart} /></label>
                 <span className="dash">—</span>
-                <label><span>结束日期</span><input type="date" value={customEnd} min={customStart} onChange={(e) => setCustomEnd(e.target.value)} /></label>
+                <label><span>结束日期</span><DateField value={customEnd} min={customStart} ariaLabel="结束日期" onChange={setCustomEnd} /></label>
               </div>
             ) : null}
-            <label className="select-wrap">
+            <div className="select-wrap">
               <span>聊天范围</span>
-              <select value={scopeKey} onChange={(e) => setScopeKey(e.target.value)}>
-                {scopes.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-              </select>
-            </label>
+              <SelectMenu value={scopeKey} options={scopes.map((s) => ({ value: s.key, label: s.label }))} ariaLabel="聊天范围" onChange={setScopeKey} />
+            </div>
           </div>
         </div>
 

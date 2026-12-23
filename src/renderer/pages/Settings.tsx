@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context';
 import { Modal, cx, formatBytes } from '../components';
+import { ComboInput } from '../controls';
 
 const DEFAULT_BASE = 'https://api.deepseek.com';
 const MODEL_OPTIONS = ['deepseek-chat', 'deepseek-reasoner'];
@@ -185,11 +186,16 @@ export default function Settings() {
                   <span>接口地址</span>
                   <input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder={DEFAULT_BASE} spellCheck={false} />
                 </label>
-                <label className="field">
+                <div className="field">
                   <span>模型</span>
-                  <input list="deepseek-model-options" value={model} onChange={(e) => setModel(e.target.value)} placeholder="deepseek-chat" spellCheck={false} />
-                  <datalist id="deepseek-model-options">{MODEL_OPTIONS.map((m) => <option key={m} value={m} />)}</datalist>
-                </label>
+                  <ComboInput
+                    value={model}
+                    options={MODEL_OPTIONS}
+                    onChange={setModel}
+                    ariaLabel="模型"
+                    placeholder="deepseek-chat"
+                  />
+                </div>
               </div>
 
               <div className="settings-toggle-row">

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context';
 import { Avatar, EmptyState, EvidenceChip, StatusPill, cx } from '../components';
+import { SelectMenu } from '../controls';
 import { formatDateTime } from '../../shared/periods';
 import { STATUS_LABEL } from '../../shared/reportFormat';
 import type { Task, TaskStatus } from '../../shared/types';
@@ -191,21 +192,19 @@ function TaskCard({
         )}
       </div>
       <div className="task-card-foot">
-        <select
-          aria-label="调整状态"
+        <SelectMenu
+          variant="inline"
+          className="task-status-menu"
+          ariaLabel="调整状态"
           value={task.status}
           disabled={updating}
-          onChange={(e) => {
-            const next = e.target.value as TaskStatus;
+          options={COLUMNS.map((column) => ({ value: column.status, label: column.title }))}
+          onChange={(value) => {
+            const next = value as TaskStatus;
             if (next === 'done' && task.status !== 'done') toast('标记为已完成后，会保留在「已完成」一列。', 'info');
             onStatus(next);
           }}
-        >
-          <option value="blocked">遇到阻碍</option>
-          <option value="doing">进行中</option>
-          <option value="todo">待处理</option>
-          <option value="done">已完成</option>
-        </select>
+        />
       </div>
     </article>
   );

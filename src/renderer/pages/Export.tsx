@@ -4,7 +4,6 @@ import {
   ArrowRight,
   CalendarDays,
   CheckCircle2,
-  ChevronDown,
   Clock3,
   Download,
   Eye,
@@ -30,6 +29,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context';
 import { EmptyState, cx, formatBytes } from '../components';
+import { DateField, SelectMenu } from '../controls';
 import { addDaysKey, fromDateKey, resolveScope, scopeOptions, startOfDay, toDateKey } from '../../shared/periods';
 import type { MessageType } from '../../shared/types';
 
@@ -50,7 +50,7 @@ type RangeMode = 'all' | '30' | 'custom';
 
 export default function ExportPage() {
   const app = useApp();
-  const { workspace, refresh, toast, navigate, openImport, settings } = app;
+  const { workspace, refresh, toast, navigate, openImport, openWechatImport, importing, settings } = app;
   const todayKey = toDateKey(Date.now());
   const [scopeKey, setScopeKey] = useState('all');
   const [rangeMode, setRangeMode] = useState<RangeMode>('all');
@@ -123,7 +123,10 @@ export default function ExportPage() {
           <h1>导出与导入</h1>
         </div>
         <div className="page-actions">
-          <button className="btn secondary" onClick={openImport}><Upload size={15} /> 导入聊天记录</button>
+          <button className="btn secondary" onClick={openWechatImport} disabled={importing}>
+            {importing ? <span className="spinner" /> : <MessageSquareText size={15} />} {importing ? '正在读取…' : '从本机微信读取'}
+          </button>
+          <button className="btn secondary" onClick={openImport} disabled={importing}><Upload size={15} /> 选择文件</button>
           <button className="btn primary" onClick={() => exportArchive(true)} disabled={busy || messages.length === 0}>
             {busy ? <span className="spinner" /> : <Download size={15} />}
             {busy ? '正在打包…' : '导出全部聊天记录'}
@@ -147,12 +150,7 @@ export default function ExportPage() {
           <div className="export-config-grid">
             <label className="field">
               <span>聊天范围</span>
-              <div className="select-wrap full">
-                <select value={scopeKey} onChange={(e) => setScopeKey(e.target.value)}>
-                  {scopes.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-                </select>
-                <ChevronDown size={13} />
-              </div>
+              <SelectMenu value={scopeKey} options={scopes.map((s) => ({ value: s.key, label: s.label }))} ariaLabel="聊天范围" onChange={setScopeKey} />
             </label>
             <div className="field">
               <span>时间范围</span>
@@ -164,9 +162,9 @@ export default function ExportPage() {
             </div>
             {rangeMode === 'custom' && (
               <div className="export-custom-range">
-                <label className="field compact"><span>开始日期</span><input type="date" value={startKey} max={endKey} onChange={(e) => setStartKey(e.target.value)} /></label>
+                <div className="field compact"><span>开始日期</span><DateField value={startKey} max={endKey} ariaLabel="开始日期" onChange={setStartKey} /></div>
                 <span>—</span>
-                <label className="field compact"><span>结束日期</span><input type="date" value={endKey} min={startKey} onChange={(e) => setEndKey(e.target.value)} /></label>
+                <div className="field compact"><span>结束日期</span><DateField value={endKey} min={startKey} ariaLabel="结束日期" onChange={setEndKey} /></div>
               </div>
             )}
             <div className="export-config-summary">
@@ -236,19 +234,24 @@ export default function ExportPage() {
             <section className="card import-card">
               <div className="import-card-icon"><Upload size={20} /></div>
               <div className="import-card-main">
-                <h3>导入 QQ / 微信聊天记录</h3>
-                <p>可以导入 QQ、微信等工具导出的文件。导入前会先显示内容，并请你确认哪一位是你。</p>
+                <h3>从本机微信读取，或导入文件</h3>
+                <p>直接读取这台电脑上微信 4.x 的本机数据库，不需要手动导出；也可以选择 QQ、微信等工具导出的文件。读取前会先显示预览，并请你确认哪一位是你。</p>
                 <div className="format-badges">
-                  <span>拾语归档 ZIP</span><span>ChatLab JSON / JSONL</span><span>QQ Chat Exporter JSON</span><span>TXT</span><span>CSV</span><span>HTML</span>
+                  <span>本机微信 4.x</span><span>拾语归档 ZIP</span><span>ChatLab JSON / JSONL</span><span>QQ Chat Exporter JSON</span><span>TXT</span><span>CSV</span><span>HTML</span>
                 </div>
-                <button className="btn secondary small" onClick={openImport}><Upload size={13} /> 选择文件</button>
+                <div className="import-card-actions">
+                  <button className="btn primary small" onClick={openWechatImport} disabled={importing}>
+                    {importing ? <span className="spinner" /> : <MessageSquareText size={13} />} {importing ? '正在读取微信…' : '从本机微信读取'}
+                  </button>
+                  <button className="btn secondary small" onClick={openImport} disabled={importing}><Upload size={13} /> 选择文件</button>
+                </div>
               </div>
             </section>
           </div>
         </div>
 
         {workspace.messages.length === 0 && (
-          <div className="card"><EmptyState icon={<Archive size={24} />} title="还没有可以导出的聊天记录" action={<button className="btn primary" onClick={openImport}><Upload size={15} /> 导入聊天记录</button>} /></div>
+          <div className="card"><EmptyState icon={<Archive size={24} />} title="还没有可以导出的聊天记录" action={<div className="import-card-actions"><button className="btn primary" onClick={openWechatImport} disabled={importing}><MessageSquareText size={15} /> 从本机微信读取</button><button className="btn secondary" onClick={openImport} disabled={importing}><Upload size={15} /> 选择文件</button></div>} /></div>
         )}
       </div>
     </>

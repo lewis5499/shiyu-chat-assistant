@@ -345,6 +345,7 @@ export interface ImportPreview {
   platform: Platform;
   chatName: string;
   chatKind: ChatKind;
+  chatCount?: number;
   messageCount: number;
   senders: { id: string; name: string; count: number }[];
   suggestedSelfId: string | null;
@@ -355,6 +356,7 @@ export interface ImportPreview {
   warnings: string[];
   mediaCount: number;
   isShiyuArchive: boolean;
+  sourceKind?: 'wechat-local';
   replaceableChatCount: number;
 }
 
@@ -392,7 +394,7 @@ export interface ShiYuAPI {
   exportReportText(req: { reportId: string; markdown: string }): Promise<{ canceled: boolean; path?: string }>;
   revealPath(path: string): Promise<void>;
   openExternal(url: string): Promise<void>;
-  pickImportFile(): Promise<{ canceled: boolean; preview?: ImportPreview }>;
+  pickImportFile(source?: 'file' | 'wechat'): Promise<{ canceled: boolean; preview?: ImportPreview }>;
   commitImport(req: ImportCommitRequest): Promise<ImportCommitResult>;
   cancelImport(req: { token: string }): Promise<void>;
   saveSettings(req: {
@@ -408,6 +410,7 @@ export interface ShiYuAPI {
   exportWorkspaceBackup(): Promise<{ canceled: boolean; path?: string }>;
   restoreWorkspaceBackup(): Promise<{ canceled: boolean; workspace?: Workspace }>;
   openDataDir(): Promise<void>;
+  setWindowTheme(theme: 'light' | 'dark'): Promise<void>;
   mediaUrl(mediaRef: string): string;
   openMedia(mediaRef: string): Promise<void>;
 }

@@ -16,6 +16,8 @@ extraResources:
     to: demo-media
   - from: build/icon.png
     to: icon.png
+  - from: tools/wechat-local
+    to: wechat-local
 extraFiles:
   - from: 启动拾语-兼容模式.cmd
     to: 启动拾语-兼容模式.cmd

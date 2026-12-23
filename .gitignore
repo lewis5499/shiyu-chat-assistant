@@ -14,6 +14,8 @@ profile/
 *.log
 *.tmp
 *.tsbuildinfo
+__pycache__/
+*.pyc
 workspace.json
 workspace.backup.json
 workspace.json.broken-*

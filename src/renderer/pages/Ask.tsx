@@ -3,7 +3,6 @@ import {
   ArrowRight,
   Bot,
   CalendarDays,
-  ChevronDown,
   CircleHelp,
   Clock3,
   Database,
@@ -17,6 +16,7 @@ import {
   User,
 } from 'lucide-react';
 import { useApp } from '../context';
+import { DateField, SelectMenu } from '../controls';
 import {
   EmptyState,
   EngineBadge,
@@ -222,17 +222,12 @@ export default function Ask() {
                 ))}
               </div>
               <div className="scope-date-grid">
-                <label className="field compact"><span>开始日期</span><input type="date" value={startKey} max={endKey} onChange={(e) => { setStartKey(e.target.value); setQuick('custom'); }} /></label>
-                <label className="field compact"><span>结束日期</span><input type="date" value={endKey} min={startKey} onChange={(e) => { setEndKey(e.target.value); setQuick('custom'); }} /></label>
+                <div className="field compact"><span>开始日期</span><DateField value={startKey} max={endKey} ariaLabel="开始日期" onChange={(next) => { setStartKey(next); setQuick('custom'); }} /></div>
+                <div className="field compact"><span>结束日期</span><DateField value={endKey} min={startKey} ariaLabel="结束日期" onChange={(next) => { setEndKey(next); setQuick('custom'); }} /></div>
               </div>
               <label className="field compact">
                 <span>聊天对象</span>
-                <div className="select-wrap full">
-                  <select value={scopeKey} onChange={(e) => setScopeKey(e.target.value)}>
-                    {scopes.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-                  </select>
-                  <ChevronDown size={13} />
-                </div>
+                <SelectMenu value={scopeKey} options={scopes.map((s) => ({ value: s.key, label: s.label }))} ariaLabel="聊天对象" onChange={setScopeKey} />
               </label>
               <div className="scope-coverage">
                 <div><span>范围内的消息</span><strong>{scopedMessages.length} 条</strong></div>

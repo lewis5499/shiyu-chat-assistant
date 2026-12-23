@@ -49,6 +49,7 @@ import {
   ParsedImport,
   previewFromParsed,
 } from './importer';
+import { prepareWechatLocalImport } from './wechatLocal';
 import { formatFullDateTime } from '../shared/periods';
 
 protocol.registerSchemesAsPrivileged([
@@ -69,6 +70,7 @@ let mainWindow: BrowserWindow | null = null;
 let store: AppStore;
 let rendererRecoveryAt = 0;
 const pendingImports = new Map<string, { parsed: ParsedImport; filePath: string; createdAt: number }>();
+let wechatImportRunning = false;
 
 // Keep Electron's Chromium profile in an ASCII path. In addition to being stable across
 // Windows locales, this avoids separating profiles when productName contains CJK text.
@@ -398,7 +400,23 @@ function registerIpc(): void {
     if (err) throw new Error(`无法打开附件：${err}`);
   });
 
-  registerHandler('import:pick', async () => {
+  registerHandler('import:pick', async (source?: 'file' | 'wechat') => {
+    if (source === 'wechat') {
+      if (wechatImportRunning) throw new Error('正在读取本机微信数据库，请稍等片刻。');
+      wechatImportRunning = true;
+      try {
+        const days = Math.max(1, Math.min(3650, Number(process.env.SHIYU_WECHAT_DAYS) || 30));
+        const prepared = await prepareWechatLocalImport(store.getWorkspace(), { days });
+        const token = randomUUID();
+        pendingImports.set(token, { parsed: prepared.parsed, filePath: '', createdAt: Date.now() });
+        for (const [key, value] of pendingImports) if (Date.now() - value.createdAt > 30 * 60_000) pendingImports.delete(key);
+        const preview = previewFromParsed(prepared.parsed, store.getWorkspace(), token);
+        preview.sourceKind = 'wechat-local';
+        return { canceled: false, preview };
+      } finally {
+        wechatImportRunning = false;
+      }
+    }
     let filePath: string | undefined;
     if (process.env.SHIYU_TEST_IMPORT_FILE) {
       filePath = process.env.SHIYU_TEST_IMPORT_FILE;
@@ -550,6 +568,17 @@ function registerIpc(): void {
 
   registerHandler('workspace:open-dir', async () => {
     await shell.openPath(store.dataDir);
+  });
+
+  registerHandler('window:set-theme', (theme: string) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const dark = theme === 'dark';
+    mainWindow.setTitleBarOverlay({
+      color: dark ? '#0e1521' : '#EEF2F7',
+      symbolColor: dark ? '#dbe5f1' : '#344760',
+      height: 46,
+    });
+    mainWindow.setBackgroundColor(dark ? '#0c121c' : '#F2F5F9');
   });
 }
 

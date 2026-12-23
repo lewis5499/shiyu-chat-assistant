@@ -38,6 +38,8 @@ export interface AppContextValue {
   toast: (message: string, kind?: 'success' | 'error' | 'info') => void;
   openEvidence: (messageId: string) => void;
   openImport: () => void;
+  openWechatImport: () => void;
+  importing: boolean;
   theme: 'light' | 'dark';
   setTheme: (theme: 'light' | 'dark') => void;
 }

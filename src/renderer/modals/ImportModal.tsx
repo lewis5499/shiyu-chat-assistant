@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context';
 import { Modal, PlatformBadge, cx } from '../components';
+import { SelectMenu } from '../controls';
 import { formatDateTime, formatFullDateTime } from '../../shared/periods';
 import type { ImportPreview, MessageType } from '../../shared/types';
 
@@ -85,7 +86,9 @@ export default function ImportModal({
       onClose={close}
       footer={
         <>
-          <div className="import-footer-note"><ShieldCheck size={13} /> 文件只在这台电脑上解析，不会上传</div>
+          <div className="import-footer-note">
+            <ShieldCheck size={13} /> {preview.sourceKind === 'wechat-local' ? '直接从本机微信数据库读取，不会上传' : '文件只在这台电脑上解析，不会上传'}
+          </div>
           <div className="modal-footer-actions">
             <button className="btn secondary" onClick={close} disabled={busy}>取消</button>
             <button className="btn primary" onClick={commit} disabled={busy || preview.messageCount === 0 || !selfId}>
@@ -102,7 +105,7 @@ export default function ImportModal({
           <div>
             <h3>{preview.chatName}</h3>
             <p>
-              {preview.chatKind === 'group' ? '群聊' : '私聊'} · {preview.start ? `${formatDateTime(preview.start)} 至 ${formatDateTime(preview.end)}` : '没有时间信息'}
+              {(preview.chatCount || 1) > 1 ? `${preview.chatCount} 个聊天` : preview.chatKind === 'group' ? '群聊' : '私聊'} · {preview.start ? `${formatDateTime(preview.start)} 至 ${formatDateTime(preview.end)}` : '没有时间信息'}
             </p>
           </div>
         </div>
@@ -127,6 +130,7 @@ export default function ImportModal({
       <section className="import-section">
         <div className="import-section-head">
           <div><strong><UserRound size={14} /> 哪一位是你？</strong></div>
+          {preview.sourceKind === 'wechat-local' && <span className="badge-soft"><ShieldCheck size={11} /> 来自本机微信数据库</span>}
           {preview.isShiyuArchive && <span className="badge-soft"><ShieldCheck size={11} /> 文件里已经标明了你是谁</span>}
         </div>
         {preview.isShiyuArchive && self ? (
@@ -137,10 +141,13 @@ export default function ImportModal({
           </div>
         ) : (
           <div className="self-select-wrap">
-            <select value={selfId} onChange={(e) => setSelfId(e.target.value)} aria-label="选择本人身份">
-              <option value="">请选择哪一位是你…</option>
-              {preview.senders.map((s) => <option key={s.id} value={s.id}>{s.name}（{s.count} 条）</option>)}
-            </select>
+            <SelectMenu
+              value={selfId}
+              options={preview.senders.map((s) => ({ value: s.id, label: `${s.name}（${s.count} 条）` }))}
+              onChange={setSelfId}
+              ariaLabel="选择本人身份"
+              placeholder="请选择哪一位是你…"
+            />
             {selfId && <span className="self-selected-hint">已选择：{self?.name || selfId}</span>}
           </div>
         )}
@@ -166,7 +173,7 @@ export default function ImportModal({
         <section className="import-replace-row">
           <div>
             <strong>导入方式</strong>
-            <p>{replace ? `会先清空当前的 ${workspace.chats.length} 个聊天和 ${workspace.messages.length} 条消息，再导入这个文件。` : `会保留当前的 ${workspace.chats.length} 个聊天，并把新记录按聊天名称合并进来。如果文件里的「我」和当前不同，建议选择替换。`}</p>
+            <p>{replace ? `会先清空当前的 ${workspace.chats.length} 个聊天和 ${workspace.messages.length} 条消息，再导入这批记录。` : `会保留当前的 ${workspace.chats.length} 个聊天，并把新记录按聊天名称合并进来。如果记录里的「我」和当前不同，建议选择替换。`}</p>
           </div>
           <div className="replace-options">
             <button type="button" className={cx('replace-option', replace && 'active')} onClick={() => setReplace(true)}>

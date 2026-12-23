@@ -1,6 +1,7 @@
 import { Check, Copy, ExternalLink, FileText, MessageCircle, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 import { useApp } from '../context';
+import { VoicePlayer } from '../controls';
 import { Avatar, MessageTypeBadge, Modal, PlatformBadge, cx } from '../components';
 import { formatFullDateTime } from '../../shared/periods';
 import type { Message } from '../../shared/types';
@@ -62,7 +63,7 @@ export default function EvidenceModal({ messageId, onClose }: { messageId: strin
             <div className="media-missing"><span>{message.mediaName || '图片'}（没有找到文件）</span></div>
           )
         ) : message.type === 'voice' && message.mediaRef ? (
-          <audio controls preload="none" src={window.shiyu.mediaUrl(message.mediaRef)} />
+          <VoicePlayer src={window.shiyu.mediaUrl(message.mediaRef)} durationSec={message.durationSec} />
         ) : null}
         {message.text && <p className="evidence-text">{message.text}</p>}
         {message.mediaName && <small className="evidence-filename">附件：{message.mediaName}</small>}

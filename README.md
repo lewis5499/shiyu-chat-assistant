@@ -1,8 +1,8 @@
 # 拾语 ShiYu · QQ / 微信聊天总结与工作进展助手
 
-> 用来整理从 QQ、微信导出的聊天记录，生成一段时间内的总结，也可以把聊天里答应的事情整理成待办。
+> 用来整理本机微信或 QQ 的聊天记录，生成一段时间内的总结，也可以把聊天里答应的事情整理成待办。
 
-拾语是一个 **Windows 桌面应用（Electron）**，不是注入 QQ / 微信进程的插件。它读取由你导出的聊天记录，在本机完成分类归档，为每个聊天对象单独保存上下文，并生成一段时间内的总结、工作待办、趋势和情绪分析。配置 DeepSeek API 后，还可以用 AI 生成总结、回答问题、写回复草稿。
+拾语是一个 **Windows 桌面应用（Electron）**。它可以直接读取这台电脑上已登录的微信 4.x 本机数据库，也可以导入 QQ、微信等工具导出的文件；所有记录都在本机分类归档，为每个聊天对象单独保存上下文，并生成一段时间内的总结、工作待办、趋势和情绪分析。配置 DeepSeek API 后，还可以用 AI 生成总结、回答问题、写回复草稿。
 
 ![拾语首页](docs/screenshots/01-dashboard.png)
 
@@ -18,7 +18,7 @@ Git 仓库只保存源码、测试、文档和资源；`node_modules/`、`releas
 
 > 如果在本机受限的自动化/沙箱环境中，`ShiYu.exe` 直接启动没有窗口，请双击随包提供的 **`启动拾语-兼容模式.cmd`**。它以 `--no-sandbox` 和项目内的独立数据/配置目录启动，不影响普通用户使用安装版。详见 [TEST_REPORT.md](docs/TEST_REPORT.md)。
 
-第一次打开时，会进入虚构的「星云 2.0」演示工作区，可以直接看到各个页面。在「导出与导入」里选择自己的文件后，会先显示发送者、消息数和消息样例，并请你确认哪一位是你；默认会替换演示数据。
+第一次打开时，会进入虚构的「星云 2.0」演示工作区，可以直接看到各个页面。在「导出与导入」里点「从本机微信读取」或「选择文件」后，会先显示发送者、消息数和消息样例，并请你确认哪一位是你；默认会替换演示数据。
 
 ## 主要功能
 
@@ -88,7 +88,18 @@ Git 仓库只保存源码、测试、文档和资源；`node_modules/`、`releas
 
 ## 导入真实的 QQ / 微信聊天记录
 
-拾语不读取正在运行的 QQ / 微信账号数据库，也不做协议注入。请先用可信的导出工具得到文件，再在「导出与导入」里选择「导入聊天记录」；导入前会显示发送者、消息数和时间范围，由你确认本人身份。
+**直接读取本机微信（Windows，微信 4.x）**
+
+1. 打开并登录电脑版微信，保持运行。
+2. 本机已安装 Python 3.10 或更高版本（拾语用随项目附带的 [wcdb-key-tool](tools/wechat-local/README.md) 开源脚本，从运行中的微信进程读取数据库密钥；不修改微信程序，也不连接网络）。
+3. 在「导出与导入」点「从本机微信读取」。拾语会自动找到当前账号的 `xwechat_files\<账号>\db_storage`，默认读取**最近 30 天**有记录的聊天。读取时只解密需要的消息、联系人和会话数据库到系统临时目录，解析完成后立即删除；密钥与临时明文不会写入项目、日志或导出包。
+4. 预览会列出聊天数量、消息数、时间范围与发送者，并自动预选「我」。确认后点「替换并导入」或「合并导入」。
+
+> 图片、语音、视频、表情和文件目前只保留文字提示，不复制微信里的附件原件。读取范围默认是最近 30 天，在界面警告中会说明；如需修改，可在启动拾语前设置环境变量 `SHIYU_WECHAT_DAYS`（例如 `90`）。本机没有 Python 或微信未登录时，仍可用下面的文件方式导入。
+
+**选择导出的文件**
+
+在「导出与导入」里点「选择文件」，选择可信工具导出的记录；导入前会显示发送者、消息数和时间范围，由你确认本人身份。
 
 | 来源 / 格式 | 支持情况 |
 | --- | --- |
@@ -100,7 +111,7 @@ Git 仓库只保存源码、测试、文档和资源；`node_modules/`、`releas
 | HTML | 读取可见文本并按常用聊天文本格式解析（对只把消息放在复杂 DOM 属性里的导出模板可能不完整） |
 | 通用 JSON | `messages: [{ sender, timestamp, text, type }]` |
 
-参考导出工具（仅作为上游数据来源，不是拾语内置组件）：[QQ Chat Exporter](https://github.com/shuakami/qq-chat-exporter)、[WeChatMsg / 留痕](https://github.com/LC044/WeChatMsg)。ChatLab 标准见 [官方格式文档](https://docs.chatlab.fun/standard/chatlab-format)。
+文件格式的参考导出工具（不是拾语内置组件）：[QQ Chat Exporter](https://github.com/shuakami/qq-chat-exporter)、[WeChatMsg / 留痕](https://github.com/LC044/WeChatMsg)。ChatLab 标准见 [官方格式文档](https://docs.chatlab.fun/standard/chatlab-format)。本机微信读取的密钥提取脚本来自 [TANGandXUE/wcdb-key-tool](https://github.com/TANGandXUE/wcdb-key-tool)（MIT，源码与许可证保留在 `tools/wechat-local/`）。
 
 更多格式细节、获取导出文件的方法与常见问题见 [docs/USER_GUIDE.md](docs/USER_GUIDE.md)。
 
@@ -129,19 +140,22 @@ API Key 只在本机保存（优先使用 Electron `safeStorage` 的 Windows 加
 
 ```powershell
 npm install
-npm test          # 32 个自动化测试：周期、上下文、DeepSeek Mock、归档、导入、稳定性与回归
+npm test          # 34 个自动化测试：周期、上下文、DeepSeek Mock、归档、导入、微信本机解析、稳定性与回归
 npm run build     # Vite renderer + esbuild main/preload
 npm run dist      # NSIS 安装包 + 便携版
 ```
 
 本次交付已验证：
 
-- TypeScript 严格检查、Vite 生产构建、32 项测试全部通过；
+- TypeScript 严格检查、Vite 生产构建、34 项测试全部通过；
 - Mock DeepSeek 服务端到端测试（总结、问答、回复、单个聊天的增量总结、敏感信息隐藏、已有结果复用）；
 - 归档 ZIP 导出/回导与图片、语音、文件还原；
 - Playwright Electron 界面的 7 个页面、生成总结、修改待办状态、更新聊天总结、回复建议、原始消息弹窗、提问、导出与深色主题；
 - 并发重复请求、重复导入、损坏工作区恢复、8,000 条消息的一天、210 轮连续更新、渲染进程崩溃自动恢复；
 - 独立复核后的回归测试：提示词脱敏、消息 ID 精确覆盖、旧消息补录、超长聊天全部分段处理、严格的备份结构校验、缺失主文件从备份恢复；
+- 真实微信 4.2 本机数据库端到端测试：密钥提取、SQLCipher 解密、最近 30 天 111 个聊天 / 34,376 条消息读取、预览、本人识别、替换导入与聊天页面渲染；
+- 统一圆角控件回归：设置页模型输入、全部下拉菜单、开始/结束日期、自定义报告日期、待办状态下拉、导入身份选择；页面不再遗留原生 `select` / `datalist` / 日期输入 / 音频控件；
+- 深色标题栏：切换主题时同步更新 Windows 原生窗口按钮区域颜色，已截图确认不再出现浅色缺口；
 - 静默安装与安装后版本冒烟、Electron 44 打包产物。
 
 详见 [docs/TEST_REPORT.md](docs/TEST_REPORT.md)。
@@ -160,10 +174,11 @@ docs/          调研、用户指南、测试报告与截图
 resources/     演示图片、语音、文档
 build/         应用图标与安装器资源
 release/       安装包、便携版、解压版
+tools/         本机微信密钥提取脚本（MIT，随包附带）
 ```
 
 ## 开源致谢与边界
 
-本应用是独立实现，没有复制或打包任何参考项目的代码。功能研究与格式兼容参考了 [WeLink](https://github.com/runzhliu/welink)、[WeChatMsg](https://github.com/LC044/WeChatMsg)、[QQ Chat Exporter](https://github.com/shuakami/qq-chat-exporter) 与 [ChatLab](https://chatlab.fun/)。界面原则来自用户指定的本机管线仪/测斜仪 Electron 项目。
+功能研究与格式兼容参考了 [WeLink](https://github.com/runzhliu/welink)、[WeChatMsg](https://github.com/LC044/WeChatMsg)、[QQ Chat Exporter](https://github.com/shuakami/qq-chat-exporter) 与 [ChatLab](https://chatlab.fun/)。本机微信读取使用的 [wcdb-key-tool](https://github.com/TANGandXUE/wcdb-key-tool) 采用 MIT 许可，原 README 与 LICENSE 保留在 `tools/wechat-local/`；其余功能为独立实现。界面原则来自用户指定的本机管线仪/测斜仪 Electron 项目。
 
 *请只处理你本人或已获明确授权访问的聊天记录。AI 生成内容可能出错，请以原始消息为准。*

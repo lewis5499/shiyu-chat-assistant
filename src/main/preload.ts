@@ -17,7 +17,7 @@ const api: ShiYuAPI = {
   exportReportText: (req) => invoke('report:exportText', req),
   revealPath: (p) => invoke('path:reveal', p),
   openExternal: (url) => invoke('shell:openExternal', url),
-  pickImportFile: () => invoke('import:pick'),
+  pickImportFile: (source) => invoke('import:pick', source),
   commitImport: (req) => invoke('import:commit', req),
   cancelImport: (req) => invoke('import:cancel', req),
   saveSettings: (req) => invoke('settings:save', req),
@@ -27,9 +27,9 @@ const api: ShiYuAPI = {
   exportWorkspaceBackup: () => invoke('workspace:backup'),
   restoreWorkspaceBackup: () => invoke('workspace:restore-backup'),
   openDataDir: () => invoke('workspace:open-dir'),
+  setWindowTheme: (theme) => invoke('window:set-theme', theme),
   mediaUrl: (mediaRef: string) => `shiyu-media://local/${mediaRef.split('/').filter(Boolean).map(encodeURIComponent).join('/')}`,
   openMedia: (mediaRef: string) => invoke('media:open', mediaRef),
 };
 
 contextBridge.exposeInMainWorld('shiyu', api);
-

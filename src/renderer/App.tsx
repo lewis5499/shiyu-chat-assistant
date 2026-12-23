@@ -76,11 +76,13 @@ export default function App() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [evidenceId, setEvidenceId] = useState<string | null>(null);
   const [importPreview, setImportPreview] = useState<ImportPreview | null>(null);
+  const [importing, setImporting] = useState(false);
   const [fatal, setFatal] = useState('');
   const [loading, setLoading] = useState(true);
   const mainScrollRef = useRef<HTMLDivElement | null>(null);
   const toastSeq = useRef(0);
   const toastTimers = useRef<number[]>([]);
+  const importingRef = useRef(false);
 
   const toast = useCallback((message: string, kind: 'success' | 'error' | 'info' = 'info') => {
     const id = ++toastSeq.current;
@@ -97,6 +99,7 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     try { localStorage.setItem('shiyu:theme', theme); } catch { /* ignore */ }
+    void window.shiyu.setWindowTheme(theme).catch(() => { /* main window may be closing */ });
   }, [theme]);
 
   const loadBootstrap = useCallback(async () => {
@@ -147,12 +150,16 @@ export default function App() {
     mainScrollRef.current?.scrollTo({ top: 0 });
   }, [page, activeChatId, reportPreset?.nonce]);
 
-  const openImport = useCallback(async () => {
+  const runImport = useCallback(async (source: 'file' | 'wechat') => {
+    if (importingRef.current) return;
+    importingRef.current = true;
+    setImporting(true);
     try {
-      const res = await window.shiyu.pickImportFile();
+      if (source === 'wechat') toast('正在读取本机微信数据库，大约需要几秒钟…', 'info');
+      const res = await window.shiyu.pickImportFile(source);
       if (!res.canceled && res.preview) {
         if (res.preview.messageCount === 0) {
-          const warning = res.preview.warnings[0] || '没有从文件中读取到消息。请检查导出格式后重试。';
+          const warning = res.preview.warnings[0] || (source === 'wechat' ? '没有读取到可显示的微信消息。' : '没有从文件中读取到消息。请检查导出格式后重试。');
           toast(warning, 'error');
           await window.shiyu.cancelImport({ token: res.preview.token });
           return;
@@ -161,9 +168,14 @@ export default function App() {
       }
     } catch (error) {
       const message = (error as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, '');
-      toast(`导入没有成功：${message}`, 'error');
+      toast(source === 'wechat' ? `读取本机微信没有成功：${message}` : `导入没有成功：${message}`, 'error');
+    } finally {
+      importingRef.current = false;
+      setImporting(false);
     }
   }, [toast]);
+  const openImport = useCallback(() => { void runImport('file'); }, [runImport]);
+  const openWechatImport = useCallback(() => { void runImport('wechat'); }, [runImport]);
 
   const ctxValue: AppContextValue | null = useMemo(() => {
     if (!workspace || !settings || !boot) return null;
@@ -186,10 +198,12 @@ export default function App() {
       toast,
       openEvidence: setEvidenceId,
       openImport,
+      openWechatImport,
+      importing,
       theme,
       setTheme: setThemeState,
     };
-  }, [workspace, settings, boot, page, activeChatId, focusMessageId, reportPreset, askPrompt, refresh, refreshSettings, navigate, toast, openImport, theme]);
+  }, [workspace, settings, boot, page, activeChatId, focusMessageId, reportPreset, askPrompt, refresh, refreshSettings, navigate, toast, openImport, openWechatImport, importing, theme]);
 
   if (loading) {
     return (

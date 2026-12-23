@@ -27,6 +27,7 @@ export interface ParsedMessage {
   isSelf?: boolean;
   mediaName?: string;
   mediaRef?: string;
+  durationSec?: number;
   url?: string;
   localPath?: string;
   archivePath?: string;
@@ -47,6 +48,7 @@ export interface ParsedImport {
   chats: ParsedChat[];
   warnings: string[];
   isShiyuArchive: boolean;
+  sourceKind?: 'wechat-local';
   archivePath?: string;
   archiveSelfId?: string;
   archiveSelfName?: string;
@@ -218,8 +220,9 @@ function makeParsedPreview(
     platform: parsed.platform,
     chatName: parsed.chats.length === 1
       ? firstChat?.name || parsed.fileName
-      : `${parsed.chats.length} 个会话（${parsed.chats.slice(0, 2).map((c) => c.name).join('、')}${parsed.chats.length > 2 ? '…' : ''}）`,
+      : `${parsed.chats.length} 个聊天（${parsed.chats.slice(0, 2).map((c) => c.name).join('、')}${parsed.chats.length > 2 ? '…' : ''}）`,
     chatKind: parsed.chats.length === 1 ? firstChat.kind : 'group',
+    chatCount: parsed.chats.length,
     messageCount: allMsgs.length,
     senders: senders.slice(0, 60),
     suggestedSelfId: suggested,
@@ -881,6 +884,7 @@ export function commitParsedImport(
   opts: { selfSenderId?: string; replaceDemo?: boolean; now?: number },
 ): CommitImportResult {
   const now = opts.now ?? Date.now();
+  const stableIds = parsed.sourceKind === 'wechat-local';
   if (opts.replaceDemo) {
     workspace.chats = [];
     workspace.messages = [];
@@ -924,7 +928,7 @@ export function commitParsedImport(
         name: parsedChat.name || '导入的聊天',
         kind: parsedChat.kind || 'private',
         category: parsedChat.category || 'work',
-        description: '由聊天记录文件导入',
+        description: '由导入的聊天记录生成',
         color: COLORS[workspace.chats.length % COLORS.length],
         members: [...new Set(parsedChat.messages.map((m) => m.senderName))].slice(0, 20),
         memberCount: parsedChat.kind === 'group' ? new Set(parsedChat.messages.map((m) => m.senderId)).size : 2,
@@ -938,12 +942,16 @@ export function commitParsedImport(
       const pm = parsedChat.messages[i];
       const isSelf = parsed.isShiyuArchive ? !!pm.isSelf : selfSender !== '' && pm.senderId === selfSender;
       const key = `${chatId}|${pm.timestamp}|${pm.senderName}|${pm.type}|${pm.text.slice(0, 120)}`;
-      if (existingKeys.has(key)) {
+      if (!stableIds && existingKeys.has(key)) {
         skipped += 1;
         continue;
       }
       let id = pm.id || `msg_${hash(`${chatId}|${pm.timestamp}|${pm.senderName}|${pm.text}|${i}`, 16)}`;
       if (existingIds.has(id)) {
+        if (stableIds) {
+          skipped += 1;
+          continue;
+        }
         let n = 1;
         while (existingIds.has(`${id}_${n}`)) n += 1;
         id = `${id}_${n}`;
@@ -994,10 +1002,11 @@ export function commitParsedImport(
         text: pm.text,
         mediaRef,
         mediaName,
+        ...(pm.durationSec ? { durationSec: pm.durationSec } : {}),
         ...(pm.url ? { url: pm.url } : {}),
       });
       existingIds.add(id);
-      existingKeys.add(key);
+      if (!stableIds) existingKeys.add(key);
       importedCount += 1;
     }
   }
