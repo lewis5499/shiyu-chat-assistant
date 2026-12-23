@@ -1,7 +1,6 @@
 appId: com.shiyu.chatassistant
 productName: 拾语
 copyright: Copyright © 2026 ShiYu
-electronDist: node_modules/electron/dist
 npmRebuild: false
 asar: true
 directories:

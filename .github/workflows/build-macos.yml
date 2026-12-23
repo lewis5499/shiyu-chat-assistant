@@ -8,11 +8,7 @@ on:
 
 jobs:
   build-macos:
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-15, macos-26, macos-15-intel]
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-15-intel
     permissions:
       contents: read
     env:
@@ -36,7 +32,7 @@ jobs:
       - name: Upload macOS installers
         uses: actions/upload-artifact@v4
         with:
-          name: ShiYu-macOS-${{ matrix.runner }}
+          name: ShiYu-macOS
           path: |
             release/*.dmg
             release/*.zip
