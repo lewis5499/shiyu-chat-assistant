@@ -4,12 +4,29 @@
 
 当前工程是在 **Windows** 上开发和打包的。Windows 上可以构建 Windows 的 NSIS 安装包，但**不能在 Windows 上生成、签名或验证 macOS 的 `.dmg`**：DMG 制作需要 macOS 自带的 `hdiutil`、`codesign` 和 `notarytool`，electron-builder 也直接拒绝在 Windows 上构建 macOS（本机实测报 `Build for macOS is supported only on macOS`）。
 
-所以仓库里**没有**一个假装可用的 Mac 安装包。Mac 版已经做了代码适配与构建配置；需要在一台 Mac 上执行下面的脚本，才会得到 `release/ShiYu-1.0.0-universal.dmg`。
+本仓库已经通过 **GitHub Actions 的 macOS 15 Intel runner** 实际完成了 universal 构建，产物是未签名的测试包：
 
-## 需要什么
+- [`ShiYu-1.0.0-universal.dmg`](https://github.com/lewis5499/shiyu-chat-assistant/releases/download/v1.0.0-mac-unsigned/ShiYu-1.0.0-universal.dmg)（233,091,317 字节，约 223 MiB）
+- [`ShiYu-1.0.0-universal.zip`](https://github.com/lewis5499/shiyu-chat-assistant/releases/download/v1.0.0-mac-unsigned/ShiYu-1.0.0-universal.zip)（225,613,343 字节）
+- [Release 页面](https://github.com/lewis5499/shiyu-chat-assistant/releases/tag/v1.0.0-mac-unsigned) / [macOS 构建 job 158475589682](https://github.com/lewis5499/shiyu-chat-assistant/actions/runs/51300948868/job/158475589682)
+- 下载后的副本也放在本机项目的 `release/` 与 `deliverables/` 中；校验值见 [RELEASE_CHECKSUMS-mac.txt](RELEASE_CHECKSUMS-mac.txt)。
+
+**尚未在真实 Mac 桌面上人工启动验收**，也没有 Apple Developer ID 签名或公证；首次打开需要右键 →「打开」。如果你要“双击就开”的正式分发版，见下面签名与公证一节。
+
+## 已有测试包怎么装
+
+1. 下载 `ShiYu-1.0.0-universal.dmg`（Intel 和 Apple Silicon 同一份），双击挂载。
+2. 把「拾语」拖到「应用程序」。
+3. 第一次打开：在「应用程序」里**右键「拾语」→ 打开**；或在「系统设置 → 隐私与安全性」点“仍要打开”。之后可正常双击。
+4. 若 macOS 提示“已损坏，无法打开”，请先核对 SHA-256；仍要使用时可在终端执行 `xattr -dr com.apple.quarantine /Applications/拾语.app`（只对你自己构建或确认来源的包这样做）。
+
+DMG 的具体表现取决于终端用户 macOS 版本与 Gatekeeper；没有 Apple Developer ID 签名/公证时，系统不会把它当作“已验证开发者”的包。
+
+## 需要什么（自己重新构建）
 
 - macOS 12 或更新版本（Intel 或 Apple Silicon 均可）
 - Node.js 22 或更高（推荐 24）与 npm
+- 也可以不准备 Mac，直接用 GitHub Actions（见下文）。
 - 可选的 Apple Developer 账号：
   - **没有它也能构建 DMG**，但 App 没有签名/公证，第一次打开需要右键 App → 打开；
   - 要做成“双击 DMG、拖进 Applications、双击就能打开”的分发安装包，必须有 Apple Developer ID Application 证书并完成 notarization。
@@ -74,8 +91,16 @@ bash scripts/build-macos.command
 仓库包含 [`.github/workflows/build-macos.yml`](../.github/workflows/build-macos.yml)：
 
 - 把仓库推到 GitHub 后，在 Actions 里运行 **Build macOS DMG**（或推送 `v*` tag）。
-- 工作流使用 `macos-latest` 与 Node 24，执行测试、universal 构建，并上传 DMG/ZIP 与校验值。
+- 工作流使用 `macos-15-intel`（构建当天 arm64 池一直排队，Intel 池成功；若该标签不可用可改 `macos-15`）与 Node 24，执行测试、universal 构建，并上传 DMG/ZIP 与校验值。
 - 如需签名和公证，在仓库 Secrets 配置 `MAC_CSC_LINK`、`MAC_CSC_KEY_PASSWORD`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID`；不配置时生成未签名包。
+- 构建脚本使用 `--publish never`，不会在 Actions 里隐式创建 Release；需要把构建产物挂到 Release 时，可运行 `publish-macos-preview.yml` 工作流，把已有 artifact 复制成 `v1.0.0-mac-unsigned` 的下载资源。
+
+### 本次测试包验证到哪一步
+
+- Actions 的 macOS runner 上 `npm ci`、39 项自动化测试、Vite/esbuild 构建、universal 打包、DMG/ZIP 生成、artifact 上传全部成功。
+- 已把产物下载回本机并核对 SHA-256，与 `RELEASE_CHECKSUMS-mac.txt` 一致。
+- ZIP 内是 `拾语.app`；`Contents/MacOS/拾语` 为 `CAFEBABE` 通用 Mach-O（x64 + arm64 双架构）；包含 `Info.plist`、`icon.icns`、`app.asar` 与随包资源。Info.plist 中 `CFBundleIdentifier=com.shiyu.chatassistant`、版本 `1.0.0`；DMG 是带 `koly` UDIF 尾标识的磁盘镜像。
+- **没有做**：在真实 Mac 上双击运行、导入文件、生成总结、导出、托盘、深色模式与 Gatekeeper 的人工验收；也没有签名、公证。
 
 ## 已完成哪些 macOS 适配
 
@@ -90,9 +115,9 @@ bash scripts/build-macos.command
 
 - **“从本机微信读取”和微信新消息自动同步仍只支持 Windows 微信 4.x**（依赖 Windows 的 WCDB 密钥提取与 `xwechat_files` 数据库布局）。Mac 版导入请使用「选择文件」，导入已导出的聊天记录/拾语归档。
 - 因而设置页不会出现「微信新消息自动同步」卡片；其它页面、总结、提问、待办、导出、备份、托盘均可使用。
-- 本机没有 Mac，因此上述 macOS 窗口/托盘/签名/公证流程**还没有在真实 macOS 上验收**。请在 Mac 上先运行 `npm test`，再手动检查：首次启动空工作区、导入文件、生成总结、导出、深色模式、最小化到托盘、从托盘恢复、退出。
+- 构建已在 GitHub 的 macOS runner 上跑通，但上述窗口/托盘/交互/签名/公证流程**还没有在真实 Mac 桌面上人工验收**。请在 Mac 上先运行 `npm test`，再手动检查：首次启动空工作区、导入文件、生成总结、导出、深色模式、最小化到托盘、从托盘恢复、退出。
 - 如果 macOS 上出现界面或签名问题，请把 Mac 型号、macOS 版本、Node 版本和终端中的构建日志发回来；这些只能在 macOS 上复现和修正。
 
-## 为什么不做“Windows 上硬造 DMG”
+## 为什么不在 Windows 上硬造 DMG
 
-用第三方工具拼一个未签名/未验证的磁盘镜像文件，不能保证挂载、拖拽、Gatekeeper、Apple Silicon 运行或后续升级正常；把它称为“可用的一键安装包”是不负责任的。正确做法是在 macOS 上用 Apple 的官方工具构建并验证；本仓库已经把这套流程配置好。
+用第三方工具拼一个未签名/未验证的磁盘镜像文件，不能保证挂载、拖拽、Gatekeeper、Apple Silicon 运行或后续升级正常。正确做法是在 macOS 上用 Apple 的官方工具构建并验证；本仓库已经通过 GitHub Actions 的 macOS runner 做了构建，产物与校验值已提供，但仍未签名公证、未在真实 Mac 上人工验收。

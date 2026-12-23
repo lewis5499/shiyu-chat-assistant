@@ -20,7 +20,7 @@
 
 ### macOS
 
-Mac 版需要在一台 Mac 上构建 DMG（Windows 上不能生成/签名 `.dmg`）。请在 Mac 上双击或执行 `bash scripts/build-macos.command`，详见 [MACOS_BUILD.md](MACOS_BUILD.md)。Mac 版支持文件导入、总结、问答、导出、托盘和自动备份；「从本机微信读取」和微信新消息自动同步目前只支持 Windows 微信 4.x。
+macOS 测试包已由 GitHub Actions 在 macOS runner 上构建：[下载 Universal DMG](https://github.com/lewis5499/shiyu-chat-assistant/releases/download/v1.0.0-mac-unsigned/ShiYu-1.0.0-universal.dmg)（Intel + Apple Silicon 通用，未签名、未公证）。打开 DMG 把「拾语」拖到「应用程序」，首次打开需在应用程序里右键「拾语」→「打开」。尚未在真实 Mac 桌面人工验收；如需重新构建，请在 Mac 上双击或执行 `bash scripts/build-macos.command`。详见 [MACOS_BUILD.md](MACOS_BUILD.md)。Mac 版支持文件导入、总结、问答、导出、托盘和自动备份；「从本机微信读取」和微信新消息自动同步目前只支持 Windows 微信 4.x。
 
 ## 2. 空工作区、示例数据与真实数据
 
@@ -296,4 +296,4 @@ Mac 版需要在一台 Mac 上构建 DMG（Windows 上不能生成/签名 `.dmg`
 | 界面太小/太挤 | 支持 1480×940 及更小至 1180×760；可最大化窗口；界面字体随 Windows DPI 缩放 |
 | 自动同步显示读取失败 | 确认 Windows 微信 4.x 已登录并保持运行、Python 3.10+ 可用；恢复后会自动重试，也可以先暂停再开启 |
 | 最小化后找不到窗口 | 点击任务栏通知区域的托盘图标，或在托盘右键菜单选「显示拾语」；再次双击桌面快捷方式也会恢复 |
-| macOS 没有现成 DMG | 需要在 Mac 上运行 `bash scripts/build-macos.command`，或使用 GitHub Actions；Windows 无法生成 mac DMG |
+| macOS 首次打开被拦截 | 测试包未签名/未公证：在「应用程序」里右键「拾语」→「打开」，或到系统设置 → 隐私与安全性 → 仍要打开；下载后先核对 `docs/RELEASE_CHECKSUMS-mac.txt` |

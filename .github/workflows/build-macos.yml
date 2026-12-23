@@ -8,11 +8,10 @@ on:
 
 jobs:
   build-macos:
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-15-intel, macos-26-intel, macos-15, macos-26]
-    runs-on: ${{ matrix.runner }}
+    # macos-15-intel was the runner pool that picked up the build reliably on
+    # 2026-12-23; the arm64 pools stayed queued. If this label is retired,
+    # switch to macos-15 (arm64) or macos-latest and rebuild on macOS.
+    runs-on: macos-15-intel
     permissions:
       contents: read
     steps:
@@ -47,7 +46,7 @@ jobs:
       - name: Upload macOS installers
         uses: actions/upload-artifact@v4
         with:
-          name: ShiYu-macOS-${{ matrix.runner }}
+          name: ShiYu-macOS
           path: |
             release/*.dmg
             release/*.zip

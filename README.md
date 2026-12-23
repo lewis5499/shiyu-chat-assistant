@@ -13,7 +13,7 @@
 - **安装版**：`ShiYu-Setup-1.0.0.exe`（推荐；可为当前用户安装，带开始菜单与桌面快捷方式）
 - **便携版**：`ShiYu-Portable-1.0.0.exe`（单文件自解压运行）
 - **免安装目录版**：`ShiYu-win-unpacked-v1.0.0.zip`（解压后运行 `ShiYu.exe`）
-- **macOS**：源码已完成 macOS 适配，并配置了 Intel + Apple Silicon 通用 DMG 构建；但 `.dmg`、签名和公证必须在 macOS 上完成，当前 Windows 构建机上**没有可交付的 Mac 安装包**。请在 Mac 上运行 `bash scripts/build-macos.command`，或使用仓库里的 GitHub Actions「Build macOS DMG」工作流；详见 [docs/MACOS_BUILD.md](docs/MACOS_BUILD.md)。
+- **macOS（测试包）**：`release/ShiYu-1.0.0-universal.dmg`（Intel + Apple Silicon 通用，223 MB）及 `ShiYu-1.0.0-universal.zip`，已由 GitHub Actions 的 macOS runner 构建并发布在 [macOS 测试版 Release](https://github.com/lewis5499/shiyu-chat-assistant/releases/tag/v1.0.0-mac-unsigned)。**当前未签名、未公证**，首次打开要右键 App →「打开」；尚未在真实 Mac 上人工操作验收。之后可在 Mac 上运行 `bash scripts/build-macos.command` 或使用 GitHub Actions 重建，详见 [docs/MACOS_BUILD.md](docs/MACOS_BUILD.md)。
 
 Git 仓库只保存源码、测试、文档和资源；`node_modules/`、`release/` 等构建产物已在 `.gitignore` 中忽略。克隆后执行 `npm ci` 和 `npm run dist` 会依次构建安装版、便携版、解压版 ZIP，并把最新文档与校验值放进 `release/`。安装包的 SHA-256 见 [docs/RELEASE_CHECKSUMS.txt](docs/RELEASE_CHECKSUMS.txt)。
 
@@ -182,7 +182,7 @@ npm run dist:mac  # 仅在 macOS 上：Intel + Apple Silicon 通用 DMG 与 ZIP
 - 自动备份：每次 `save()` 同步刷新 `workspace.backup.json`；旧版自动示例和真实备份的迁移不会丢真实记录；
 - 静默安装与安装后版本冒烟、Electron 44 打包产物。
 
-> macOS：已完成窗口标题栏/菜单/字体/托盘适配，补了 universal DMG 的 electron-builder 配置、`scripts/build-macos.command` 与 GitHub Actions 工作流。**本机是 Windows，尚未实际生成或运行过 macOS 包**；当前没有可交付的 `.dmg`。请在 Mac 上按 [docs/MACOS_BUILD.md](docs/MACOS_BUILD.md) 构建并测试。Mac 版支持文件导入、总结、问答、导出、托盘和空工作区；直接读取 Windows 微信本机库和自动同步仅 Windows 4.x 支持。
+> macOS 构建结果：GitHub Actions 的 `macos-15-intel` runner 已跑通 `npm ci`、39 项测试、Vite 构建、universal 打包和 DMG/ZIP 上传（[macOS 构建 job 158475589682](https://github.com/lewis5499/shiyu-chat-assistant/actions/runs/51300948868/job/158475589682)）。已下载并核对 DMG/ZIP 的 SHA-256，确认 ZIP 内是 `拾语.app` 通用二进制（x64 + arm64）且包含图标与资源；DMG 含 UDIF 尾标识。**未签名、未公证、未在真实 Mac 上人工启动**，首次打开需右键 → 打开。直接读取 Windows 微信本机库和自动同步仅 Windows 4.x 支持；Mac 版请用「选择文件」导入。详见 [docs/MACOS_BUILD.md](docs/MACOS_BUILD.md) 与 [docs/RELEASE_CHECKSUMS-mac.txt](docs/RELEASE_CHECKSUMS-mac.txt)。
 
 详见 [docs/TEST_REPORT.md](docs/TEST_REPORT.md)。
 

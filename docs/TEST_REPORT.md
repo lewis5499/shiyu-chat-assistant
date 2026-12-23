@@ -155,7 +155,8 @@
 - Windows 实机验证：最小化后 `IsWindowVisible=false`、进程仍存活；再次从桌面快捷方式启动后窗口恢复可见；关闭窗口仍会退出。
 - **macOS 适配**：窗口 `hiddenInset` + 红绿灯左侧留白；macOS 标准应用菜单（关于/隐藏/退出、撤销/复制/粘贴/全选）；系统字体与拼音回退；`app.dock` 与托盘联动；`window:set-theme` 只在 Windows 调用 `setTitleBarOverlay`。生成 `build/icon.icns`、`build/entitlements.mac.plist`，配置 `mac.target: dmg + zip` 的 universal 构建和 `npm run dist:mac`。
 - 新增 `scripts/build-macos.command`（在 Mac 上双击即可安装依赖、测试、构建通用 DMG）和 `.github/workflows/build-macos.yml`（macOS runner，手动触发/tag 触发，支持 secrets 签名与公证）；新增 [docs/MACOS_BUILD.md](MACOS_BUILD.md)。
-- **重要边界**：本机是 Windows，`electron-builder --mac` 实测直接报 `Build for macOS is supported only on macOS`；没有生成过 macOS 安装包，也没有在真实 Mac 上运行过 UI。仓库没有伪造 `.dmg`。Mac 用户需在 Mac 上按 `MACOS_BUILD.md` 执行构建与验收。Mac 版直接读取 Windows 微信本机库/自动同步的功能暂时不可用（使用文件导入）；其余核心功能为跨平台代码。
+- **macOS 构建结果**：本机 Windows 上 `electron-builder --mac` 实测直接报 `Build for macOS is supported only on macOS`；改由 GitHub Actions 的 `macos-15-intel` runner 完成构建（run 51300948868 / job 158475589682）。该 job 在 macOS 上通过了 `npm ci`、39 项测试、Vite/esbuild 构建、universal 打包与 artifact 上传；已下载 DMG/ZIP 并核对 SHA-256，确认 ZIP 内是 `拾语.app`（`CAFEBABE` 通用 Mach-O，x64 + arm64 双架构，含 icon.icns/Info.plist/app.asar/随包资源），DMG 含 `koly` UDIF 尾标识。
+- **边界**：Mac 包为**未签名、未公证**的测试包（Release `v1.0.0-mac-unsigned`），**尚未在真实 Mac 桌面上双击、导入、生成总结或测试托盘等人工验收**；首次打开需要右键 → 打开。直接读取 Windows 微信本机库/自动同步仅在 Windows 4.x 可用，Mac 版使用文件导入。详见 [MACOS_BUILD.md](MACOS_BUILD.md)。
 
 ## 3. Playwright 端到端结果
 
@@ -215,7 +216,7 @@
 6. 当前构建没有代码签名证书，Windows 可能显示未知发行者提示；请核对文件来源与 SHA-256。
 7. 本机微信读取依赖 Windows 微信 4.x 与 Python 3.10+；可在界面选择最近 30/90/365 天、全部历史或自定义区间，并只选特定人/群。图片、语音、视频、表情与文件只保留文字提示，不复制微信附件原件；没有 Python 时可改用导出文件导入。
 8. 自动同步只覆盖已经导入的聊天（包含收到和发出的消息），不会自动把未选择的联系人或新群加入工作区；每 5 秒轮询一次，读取窗口内对历史消息的恢复依赖本机微信数据库仍在。微信未运行或账号切换时显示错误并保留数据。
-9. macOS 版尚未在真实 Mac 上构建/验证，Windows 上无法生成 DMG；请按 [MACOS_BUILD.md](MACOS_BUILD.md) 在 Mac 或 GitHub Actions 上完成签名、公证与验收。Mac 版直接读取 Windows 微信本机库/自动同步暂不可用。
+9. macOS 已由 GitHub Actions 的 macOS runner 构建出未签名 Universal DMG/ZIP 并通过自动化测试与产物校验，但**未在真实 Mac 桌面上人工运行验收**，也未完成 Apple Developer ID 签名/公证；首次打开需右键 → 打开。Windows 本机仍不能直接生成 DMG；后续可在 Mac 或 GitHub Actions 重建。Mac 版直接读取 Windows 微信本机库/自动同步暂不可用。
 
 ## 6. 自动化环境说明
 
