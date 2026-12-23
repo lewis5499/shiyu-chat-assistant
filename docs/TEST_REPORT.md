@@ -156,7 +156,7 @@
 - Windows 实机验证：最小化后 `IsWindowVisible=false`、进程仍存活；再次从桌面快捷方式启动后窗口恢复可见；关闭窗口仍会退出。
 - **macOS 适配**：窗口 `hiddenInset` + 红绿灯左侧留白；macOS 标准应用菜单（关于/隐藏/退出、撤销/复制/粘贴/全选）；系统字体与拼音回退；`app.dock` 与托盘联动；`window:set-theme` 只在 Windows 调用 `setTitleBarOverlay`。生成 `build/icon.icns`、`build/entitlements.mac.plist`，配置 `mac.target: dmg + zip` 的 universal 构建和 `npm run dist:mac`。
 - 新增 `scripts/build-macos.command`（在 Mac 上双击即可安装依赖、测试、构建通用 DMG）和 `.github/workflows/build-macos.yml`（macOS runner，手动触发/tag 触发，支持 secrets 签名与公证）；新增 [docs/MACOS_BUILD.md](MACOS_BUILD.md)。
-- **macOS 构建结果**：本机 Windows 上 `electron-builder --mac` 实测直接报 `Build for macOS is supported only on macOS`；改由 GitHub Actions 的 `macos-15-intel` runner 完成构建（首次 run 51300948868，更新模型名后 run 51344373146，随后 run 51359237499、51368103144，最新 run 51379210585 / job 158744230191）。最新 job 在 macOS 上通过了 `npm ci`、45 项测试、Vite/esbuild 构建、universal 打包与 artifact 上传；已下载 DMG/ZIP 并核对 SHA-256，确认 ZIP 内是 `拾语.app`（`CAFEBABE` 通用 Mach-O，x64 + arm64 双架构，含 icon.icns/Info.plist/app.asar/随包资源），DMG 含 `koly` UDIF 尾标识。
+- **macOS 构建结果**：本机 Windows 上 `electron-builder --mac` 实测直接报 `Build for macOS is supported only on macOS`；改由 GitHub Actions 的 `macos-15-intel` runner 完成构建（首次 run 51300948868，更新模型名后 run 51344373146，随后 run 51359237499、51368103144，最新 run 51402664140 / job 158825836082）。最新 job 在 macOS 上通过了 `npm ci`、45 项测试、Vite/esbuild 构建、universal 打包与 artifact 上传；已下载 DMG/ZIP 并核对 SHA-256，确认 ZIP 内是 `拾语.app`（`CAFEBABE` 通用 Mach-O，x64 + arm64 双架构，含 icon.icns/Info.plist/app.asar/随包资源），DMG 含 `koly` UDIF 尾标识。
 - **边界**：Mac 包为**未签名、未公证**的测试包（Release `v1.0.0-mac-unsigned`），**尚未在真实 Mac 桌面上双击、导入、生成总结或测试托盘等人工验收**；首次打开需要右键 → 打开。直接读取 Windows 微信本机库/自动同步仅在 Windows 4.x 可用，Mac 版使用文件导入。详见 [MACOS_BUILD.md](MACOS_BUILD.md)。
 
 ### 2.14 DeepSeek 模型名更新（2026-12-23）
