@@ -31,3 +31,4 @@ media.previous-*
 .DS_Store
 Thumbs.db
 Desktop.ini
+.test-data*
