@@ -1,2 +1,2 @@
-1a7d4d11dd4aec8f4368ccccdc62fd5e9a613d5accdc82bc8f0b3c467c089a97  ShiYu-1.0.0-universal.dmg
-4ff732f7d99224ebb678685445dca13ea39c07f02b3e0b57e36a0dc8f8bdf8c0  ShiYu-1.0.0-universal.zip
+77606eae9134aca44eb60c08c2f11e80623c9c6475982ab1c4a4201ef1e724aa  ShiYu-1.0.0-universal.dmg
+1ff9b6a7c051219b9870a0524013a12845be233411860cecdcc4a6c8f4da1fbb  ShiYu-1.0.0-universal.zip
