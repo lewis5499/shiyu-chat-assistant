@@ -244,7 +244,7 @@ export default function Dashboard() {
                 <div className="brief-accent" />
                 <div className="brief-topline">
                   <div className="brief-label"><span className="eyebrow-dot" /> 今日简报</div>
-                  <EngineBadge engine={todayReport.engine} model={todayReport.model} />
+              <EngineBadge engine={todayReport.engine} model={todayReport.model} provider={app.settings.provider} />
                 </div>
                 <h2 className="brief-headline">{todayReport.headline}</h2>
                 <p className="brief-overview">{todayReport.overview}</p>

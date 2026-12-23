@@ -251,7 +251,7 @@ export default function Ask() {
                       <span className="question-history-icon"><MessageSquareText size={13} /></span>
                       <span>
                         <strong>{qa.question}</strong>
-                        <small>{formatDateTime(qa.createdAt)} · {qa.engine === 'deepseek' ? 'DeepSeek' : '本地查找'}</small>
+                    <small>{formatDateTime(qa.createdAt)} · {qa.engine === 'deepseek' ? (settings.provider === 'ollama' ? '本机 Ollama' : 'DeepSeek') : '本地查找'}</small>
                       </span>
                     </button>
                   ))}
@@ -277,6 +277,7 @@ function QAItem({
   onCite: (id: string) => void;
   onFollowUp: (q: string) => void;
 }) {
+  const { settings } = useApp();
   return (
     <div className="qa-pair">
       <div className="qa-question-row">
@@ -290,7 +291,7 @@ function QAItem({
         <span className="bot-avatar"><Bot size={16} /></span>
         <div className="qa-answer-card">
           <div className="qa-answer-head">
-            <div><strong>拾语</strong>{qa.engine === 'deepseek' ? <EngineBadge engine={qa.engine} /> : <span className="badge-soft">本地查找</span>}</div>
+                      <div><strong>拾语</strong>{qa.engine === 'deepseek' ? <EngineBadge engine={qa.engine} provider={settings.provider} /> : <span className="badge-soft">本地查找</span>}</div>
           </div>
           <RichAnswer text={qa.answer} citedIds={qa.citedMessageIds} onCite={onCite} />
           {qa.citedMessageIds.length > 0 && (

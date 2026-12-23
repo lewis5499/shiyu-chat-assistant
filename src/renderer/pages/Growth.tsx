@@ -76,13 +76,24 @@ export default function Growth() {
     }
     const themes = [...themeCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12);
     const summaryCount = workspace.digests.length;
-    const memoryUpdatedAt = Math.max(0, ...Object.values(workspace.contexts).map((context) => context.updatedAt || 0));
-    return { cards, themes, summaryCount, memoryUpdatedAt };
+    const selectedSummaryCount = cards.slice(0, 10).reduce((sum, item) => sum + item.digests.length, 0);
+    // Only new summaries or user corrections make a portrait stale. Viewing or
+    // generating a memory map updates context.updatedAt but does not change the
+    // underlying self-summary, so it must not reset the "stale" flag.
+    const memoryUpdatedAt = Math.max(
+      0,
+      ...workspace.digests.map((digest) => digest.createdAt),
+      ...Object.values(workspace.contexts).flatMap((context) => [
+        ...(context.correctionNotes || []).map((note) => note.createdAt),
+        ...(context.correctionTurns || []).map((turn) => turn.createdAt),
+      ]),
+    );
+    return { cards, themes, summaryCount, selectedSummaryCount, memoryUpdatedAt };
   }, [workspace]);
 
   const stale = !!portrait && (
     portrait.sourceChatCount !== Math.min(local.cards.length, 10)
-    || portrait.sourceSummaryCount !== local.summaryCount
+    || portrait.sourceSummaryCount !== local.selectedSummaryCount
     || portrait.generatedAt < local.memoryUpdatedAt - 1000
   );
 

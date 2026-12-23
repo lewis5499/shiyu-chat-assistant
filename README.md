@@ -222,8 +222,16 @@ release/       安装包、便携版、解压版
 tools/         本机微信密钥提取脚本（MIT，随包附带）
 ```
 
+## 作者与版权
+
+- **作者**：lewis5499（个人独立开发）
+- **版权**：© 2026 lewis5499. All rights reserved.
+- 拾语 ShiYu 是 lewis5499 的个人作品，与任何机构、学校无关，不代表任何单位；界面参考的本机管线仪/测斜仪项目仅用于交互与视觉研究，不是合作、隶属或背书关系。
+- 第三方开源依赖、格式参考工具以及 `tools/wechat-local/` 下的脚本仍遵循各自许可证；详见 [LICENSE](LICENSE) 与 `tools/wechat-local/`。
+- 从零到一重建整个软件的独立 Prompt（可发给另一个 AI 代理）：[docs/REBUILD_PROMPT.md](docs/REBUILD_PROMPT.md)。
+
 ## 开源致谢与边界
 
-功能研究与格式兼容参考了 [WeLink](https://github.com/runzhliu/welink)、[WeChatMsg](https://github.com/LC044/WeChatMsg)、[QQ Chat Exporter](https://github.com/shuakami/qq-chat-exporter) 与 [ChatLab](https://chatlab.fun/)。本机微信读取使用的 [wcdb-key-tool](https://github.com/TANGandXUE/wcdb-key-tool) 采用 MIT 许可，原 README 与 LICENSE 保留在 `tools/wechat-local/`；其余功能为独立实现。界面原则来自用户指定的本机管线仪/测斜仪 Electron 项目。
+功能研究与格式兼容参考了 [WeLink](https://github.com/runzhliu/welink)、[WeChatMsg](https://github.com/LC044/WeChatMsg)、[QQ Chat Exporter](https://github.com/shuakami/qq-chat-exporter) 与 [ChatLab](https://chatlab.fun/)。本机微信读取使用的 [wcdb-key-tool](https://github.com/TANGandXUE/wcdb-key-tool) 采用 MIT 许可，原 README 与 LICENSE 保留在 `tools/wechat-local/`；其余功能为独立实现。界面原则参考了本机管线仪/测斜仪 Electron 项目（仅作界面研究，与这些项目及其单位无隶属或合作关系）。
 
 *请只处理你本人或已获明确授权访问的聊天记录。AI 生成内容可能出错，请以原始消息为准。*

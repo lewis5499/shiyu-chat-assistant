@@ -99,6 +99,14 @@ let wechatImportRunning = false;
 // Keep Electron's Chromium profile in an ASCII path. In addition to being stable across
 // Windows locales, this avoids separating profiles when productName contains CJK text.
 app.setName('拾语');
+app.setAboutPanelOptions({
+  applicationName: '拾语 ShiYu',
+  applicationVersion: app.getVersion(),
+  version: app.getVersion(),
+  copyright: '© 2026 lewis5499. All rights reserved.',
+  credits: 'Author: lewis5499\n个人独立开发，与任何机构或学校无关。',
+  authors: ['lewis5499'],
+});
 const userDataRoot = process.env.SHIYU_USER_DATA_DIR || path.join(app.getPath('appData'), 'ShiYu');
 fs.mkdirSync(userDataRoot, { recursive: true });
 app.setPath('userData', userDataRoot);

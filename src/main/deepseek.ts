@@ -192,13 +192,25 @@ async function requestOllamaCompletion(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), config.timeoutMs ?? 600_000);
   try {
-    const res = await fetch(`${base}/api/chat`, {
+    let res = await fetch(`${base}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
       signal: controller.signal,
     });
-    const body = await res.text();
+    let body = await res.text();
+    // Older Ollama builds or some non-Qwen models reject the `think` field.
+    // Retry once without it so the provider stays compatible.
+    if (!res.ok && /think|unknown field|unexpected/i.test(body)) {
+      delete payload.think;
+      res = await fetch(`${base}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+      body = await res.text();
+    }
     let parsed: OllamaChatResponse = {};
     try { parsed = JSON.parse(body) as OllamaChatResponse; } catch { /* handled below */ }
     if (!res.ok) {

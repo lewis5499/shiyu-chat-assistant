@@ -161,7 +161,7 @@ export default function Chats() {
       const res = await window.shiyu.summarizeChat({ chatId: chat.id });
       await refresh();
       if (res.unchanged) toast('这个聊天的总结已经是最新的。', 'info');
-      else toast(`${res.digest?.mode === 'baseline' ? '已总结全部历史消息' : '已总结新增消息'}，使用${res.digest?.engine === 'deepseek' ? ' DeepSeek' : '本地分析'}，当前是第 ${res.context.version} 版。`, 'success');
+      else toast(`${res.digest?.mode === 'baseline' ? '已总结全部历史消息' : '已总结新增消息'}，使用${res.digest?.engine === 'deepseek' ? (app.settings.provider === 'ollama' ? ' 本机 Ollama' : ' DeepSeek') : '本地分析'}，当前是第 ${res.context.version} 版。`, 'success');
     } catch (error) {
       toast(`总结没有完成：${(error as Error).message}`, 'error');
     } finally {
@@ -432,6 +432,7 @@ function ChatMemory({
   busy: boolean;
   pending: number;
 }) {
+  const { settings } = useApp();
   const [visibleCount, setVisibleCount] = useState(20);
   const visibleDigests = digests.slice(0, visibleCount);
   return (
@@ -455,7 +456,7 @@ function ChatMemory({
                 {d.mode === 'baseline' ? <History size={12} /> : <Plus size={12} />}
                 {d.mode === 'baseline' ? '全部历史' : `新增 ${d.messageCount} 条消息`}
               </span>
-              <EngineBadge engine={d.engine} />
+              <EngineBadge engine={d.engine} provider={settings.provider} />
             </div>
             <div className="digest-head-right">
               {d.editedAt && <span className="digest-edited"><PencilLine size={11} /> 已人工纠偏</span>}
@@ -748,7 +749,7 @@ function ReplyDrawer({ chatId, chatName, onClose }: { chatId: string; chatName: 
             <div className="reply-results">
               <div className="reply-results-head">
                 <h3>可以这样回复</h3>
-                <EngineBadge engine={result.engine} />
+                <EngineBadge engine={result.engine} provider={settings.provider} />
               </div>
               {result.drafts.map((d, i) => (
                 <article className="draft-card" key={i}>

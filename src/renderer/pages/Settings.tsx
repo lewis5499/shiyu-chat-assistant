@@ -449,7 +449,12 @@ export default function Settings() {
 
             <section className="card settings-card about-card">
               <div className="about-logo"><span>拾</span></div>
-              <div><strong>拾语 <em>ShiYu</em></strong><span>版本 {version} · Windows 桌面版</span></div>
+              <div>
+                <strong>拾语 <em>ShiYu</em></strong>
+                <span>版本 {version} · 个人独立开发</span>
+                <small className="about-copyright">© 2026 lewis5499. All rights reserved.</small>
+                <small>Author: lewis5499 · 与任何机构或学校无关</small>
+              </div>
             </section>
           </aside>
         </div>

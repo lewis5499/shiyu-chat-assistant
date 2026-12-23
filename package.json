@@ -3,7 +3,7 @@
   "productName": "拾语",
   "version": "1.0.0",
   "description": "拾语 · 本地优先的 QQ / 微信聊天总结与工作进展助手",
-  "author": "ShiYu",
+  "author": "lewis5499",
   "license": "MIT",
   "private": true,
   "main": "dist-electron/main.cjs",

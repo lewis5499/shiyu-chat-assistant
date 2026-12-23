@@ -66,9 +66,11 @@ export function StatusPill({ status }: { status: TaskStatus }) {
   return <span className={cx('status-pill', `status-${status}`)}>{STATUS_LABEL[status] || status}</span>;
 }
 
-export function EngineBadge({ engine, model }: { engine: Engine; model?: string }) {
+export function EngineBadge({ engine, model, provider }: { engine: Engine; model?: string; provider?: 'deepseek' | 'ollama' }) {
   const label = engine === 'deepseek'
-    ? (model && model !== 'deepseek-flash' ? `DeepSeek · ${model}` : 'DeepSeek')
+    ? (provider === 'ollama'
+        ? `本机 Ollama${model ? ` · ${model}` : ''}`
+        : (model && model !== 'deepseek-flash' ? `DeepSeek · ${model}` : 'DeepSeek'))
     : '本地分析';
   return (
     <span className={cx('engine-badge', engine === 'deepseek' ? 'engine-ai' : 'engine-local')}>

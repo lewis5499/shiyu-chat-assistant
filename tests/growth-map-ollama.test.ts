@@ -11,6 +11,7 @@ import {
   generateDeepSeekChatMemoryMapInWorkspace,
 } from '../src/main/memoryMapAI';
 import { generateDeepSeekSelfPortraitInWorkspace } from '../src/main/selfPortraitAI';
+import { generateDeepSeekChatSummaryInWorkspace } from '../src/main/intelligence';
 import { chatJSON, fetchOllamaModels, testOllamaConnection, type DeepSeekConfig } from '../src/main/deepseek';
 import type { MemoryMapNode, Workspace } from '../src/shared/types';
 
@@ -120,6 +121,15 @@ describe('memory map: local baseline, AI layers and leaf expansion', () => {
     expect(findLeaf(ws.contexts.c_zhou.memoryMap!.branches)).toBeTruthy();
     expect(expanded).toBeTruthy();
     expect(validateWorkspace(structuredClone(ws))).toBeTruthy();
+
+    // A later incremental chat summary must not drop the saved mind map or the
+    // expanded detail; these live on the context alongside rolling memory.
+    ws.messages.push({ id: 'm_map_follow_1', chatId: 'c_zhou', senderId: 'self', senderName: '我', isSelf: true, timestamp: NOW + 900, type: 'text', text: '明天再确认。' });
+    const laterServer = await mockServer(() => ({}));
+    await generateDeepSeekChatSummaryInWorkspace(ws, 'c_zhou', laterServer.config, { now: NOW + 1000 });
+    expect(ws.contexts.c_zhou.memoryMap).toBeTruthy();
+    expect(JSON.stringify(ws.contexts.c_zhou.memoryMap)).toContain('更细的现场');
+    expect(validateWorkspace(structuredClone(ws))).toBeTruthy();
   });
 });
 
@@ -180,6 +190,11 @@ describe('local Ollama provider', () => {
         for await (const chunk of req) body += chunk;
         const parsed = JSON.parse(body);
         requests.push(parsed);
+        if (parsed.model === 'legacy:1b' && parsed.think !== undefined) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'unknown field "think"' }));
+          return;
+        }
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ message: { role: 'assistant', content: '{"answer":"来自本地模型","ok":true}' }, done: true, prompt_eval_count: 12, eval_count: 8 }));
         return;
@@ -202,6 +217,16 @@ describe('local Ollama provider', () => {
     expect(requests[0].options.num_ctx).toBe(32768);
     expect(requests[0].options.temperature).toBeGreaterThan(0);
     expect(requests[0].messages[0].role).toBe('system');
+
+    // Older Ollama builds reject the `think` field; the client retries once
+    // without it so those installations remain compatible.
+    const legacyResult = await chatJSON<{ answer: string; ok: boolean }>({ ...config, model: 'legacy:1b' }, '系统提示', '用户提示');
+    expect(legacyResult.ok).toBe(true);
+    const legacyRequests = requests.filter((item) => item.model === 'legacy:1b');
+    expect(legacyRequests).toHaveLength(2);
+    expect(legacyRequests[0].think).toBe(false);
+    expect(legacyRequests[1].think).toBeUndefined();
+    expect(legacyRequests[1].format).toBe('json');
 
     const models = await fetchOllamaModels(baseUrl);
     expect(models.ok).toBe(true);

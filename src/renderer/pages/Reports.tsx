@@ -191,7 +191,7 @@ export default function Reports() {
       else if (report?.id && report.id !== res.report.id && res.report.version > 1) {
         toast(`总结已更新，新加入了 ${res.report.deltaCount} 条消息，当前是第 ${res.report.version} 版。`, 'success');
       } else {
-        toast(`${PERIOD_TYPES.find((p) => p.value === type)?.label || '总结'}已生成，共整理 ${res.report.messageCount} 条消息，使用${res.report.engine === 'deepseek' ? ' DeepSeek' : '本地分析'}。`, 'success');
+        toast(`${PERIOD_TYPES.find((p) => p.value === type)?.label || '总结'}已生成，共整理 ${res.report.messageCount} 条消息，使用${res.report.engine === 'deepseek' ? (app.settings.provider === 'ollama' ? ' 本机 Ollama' : ' DeepSeek') : '本地分析'}。`, 'success');
       }
     } catch (error) {
       const message = (error as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, '');
@@ -205,7 +205,7 @@ export default function Reports() {
   const defaultButtonLabel = busy
     ? aiAvailable ? 'AI 正在整理…' : '正在整理消息…'
     : needsRewrite
-      ? '用 DeepSeek 重新生成'
+      ? '用 AI 重新生成'
       : report && freshCount > 0
         ? `${sameEngine ? '更新总结' : '重新生成'}（新增 ${freshCount} 条）`
         : isUpToDate
@@ -536,6 +536,7 @@ function SectionHead({
 }
 
 function ReportSummary({ report, periodLabel }: { report: Report; periodLabel: string }) {
+  const { settings } = useApp();
   return (
     <section className="card report-summary-card">
       <div className="report-summary-top">
@@ -545,7 +546,7 @@ function ReportSummary({ report, periodLabel }: { report: Report; periodLabel: s
           <span className="sep">·</span>
           {report.chatScopeLabel}
         </div>
-        <EngineBadge engine={report.engine} model={report.model} />
+              <EngineBadge engine={report.engine} model={report.model} provider={settings.provider} />
       </div>
       <h2>{report.headline}</h2>
       <p className="report-overview">{report.overview}</p>

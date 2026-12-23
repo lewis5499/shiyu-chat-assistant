@@ -226,6 +226,23 @@
 - **Windows 实测**（2026-12-23，真实本机 Ollama，测试用数据副本，不改真实工作区）：本机已装 `qwen3:8b` 与 `deepseek-r1:32b`；在设置页切到「本机 Ollama」→「读取本机模型」得到 qwen3:8b / deepseek-r1:32b → 选 qwen3:8b → 保存并测试连接成功（“模型已安装”）；`bootstrap.settings` 为 provider=ollama、ollamaModel=qwen3:8b、aiReady=true。真实调用：**回复建议 11 秒**返回 3 条，3 条均有「思路」与「注意」；**记忆导图 46 秒**生成 7 个一级维度、30 个节点（23 个可继续 AI 展开的叶子）；全程无页面错误，模型名记录为 `qwen3:8b`。
 - **Mac**：按用户要求未在 Mac 上测试 Ollama；代码路径与 Windows 相同，已包含在 macOS 构建与 45 项自动化测试中，`docs/MACOS_BUILD.md` 标明未在真实 Mac 上验证 Ollama。本地模型速度/质量取决于机器与模型，推荐先试 qwen3:8b；长聊天用本地模型可能明显更慢。
 
+### 2.21 作者与版权署名：lewis5499 个人独立开发（2026-12-24）
+
+- 参考本机管线仪 GeoPig+ 的 about-line 写法（`© i2Nav, WHU. All rights reserved.` + `Authors: ...`），按用户要求改为 **lewis5499 个人独立开发**，不写 i2Nav、WHU 或学校；界面与安装包均声明与任何机构、学校无关。
+- 设置页右下角「拾语 ShiYu」关于卡改为：`版本 1.0.0 · 个人独立开发`、`© 2026 lewis5499. All rights reserved.`、`Author: lewis5499 · 与任何机构或学校无关`；UI 实测（Electron 截图 + innerText）通过，页面中无 i2Nav/WHU/武汉大学字样。
+- 打包/元数据同步：`electron-builder.yml` → `copyright: Copyright © 2026 lewis5499. All rights reserved.`；`package.json` → `"author": "lewis5499"`；`LICENSE` 版权人 → `lewis5499`（MIT 许可文本保留）；macOS `app.setAboutPanelOptions` 写入同一版权、Author 与个人独立开发说明。
+- 实测 Windows 安装包/程序版本信息：`CompanyName=lewis5499`、`LegalCopyright=Copyright © 2026 lewis5499. All rights reserved.`、`ProductName=拾语`、`FileVersion=1.0.0`。
+- 文档：README 新增「作者与版权」并说明界面参考项目只是研究、不是合作或隶属；USER_GUIDE 新增「13. 作者与版权」；第三方开源许可（`tools/wechat-local/` 等）不改变。
+
+### 2.22 全量逻辑 / 兼容性复核与修复（2026-12-24）
+
+- **Ollama 的 AI 标签误显示 DeepSeek**：`EngineBadge` 增加 `provider`，日报/报告/提问记录/聊天摘要/回复建议统一传入当前 provider；Ollama 时显示「本机 Ollama（·模型名）」，DeepSeek 时保持原显示；相关 toast、重新生成按钮、回答来源也按 provider 显示。
+- **成长页“已过期”误报**：原逻辑用所有 `context.updatedAt` 的最大值，生成记忆导图也会更新它，导致刚生成画像又提示过期；且有 >10 个有记忆聊天时 `sourceSummaryCount` 只统计选中的 10 个却被与全部总结数比较，会永久显示过期。现在只取 `digest.createdAt` 与 `correctionNotes/correctionTurns.createdAt` 作为画像更新基线，并用选中前 10 个聊天的总结数比较；查看/生成导图不再误报。
+- **旧版 Ollama / 非思考模型兼容**：若 `/api/chat` 以 400 拒绝 `think` 字段，自动去掉该字段重试一次；新增自动化用例（第一次带 think 被拒，第二次成功）。
+- **导图与长期上下文保留**：新增断言确认之后的增量聊天总结不会丢掉已保存的 `memoryMap` 和已展开节点（context 展开时保留新增字段）。
+- **示例数据数量随当前时间变化**：`qa-empty.cjs` 不再硬编码 515（午夜后为 484），改为校验 400–700 区间且刷新前后一致；README/USER_GUIDE 改为“约 500 条（随当前时间生成）”。
+- 复核范围：`npx tsc --noEmit` 无错误；`npx vitest run` 45 项全部通过；Mock UI 的导图/画像/纠偏/圆角外壳、`qa-controls`、`qa-flows`、`qa-screens`、`qa-empty` 均重跑通过；Ollama Windows 真实测试过的设置/回复/导图路径未回退（Core client + tests 覆盖）；Windows 安装包版本信息已核对。已知边界仍在文档列明：Mac 未在真实机器人工验收、未签名/未公证、Mac 未实测 Ollama、本机微信不提取加密图片原图。
+
 ## 3. Playwright 端到端结果
 
 ### 页面流程（`scripts/qa-flows.cjs`）
