@@ -5,6 +5,7 @@ const invoke = <T>(channel: string, ...args: unknown[]): Promise<T> =>
   ipcRenderer.invoke(channel, ...args) as Promise<T>;
 
 let workspaceChangedListener: ((event: unknown, payload: any) => void) | null = null;
+let chatSummaryProgressListener: ((event: unknown, payload: any) => void) | null = null;
 
 const api: ShiYuAPI = {
   platform: process.platform,
@@ -32,6 +33,17 @@ const api: ShiYuAPI = {
     if (workspaceChangedListener) {
       ipcRenderer.removeListener('workspace:changed', workspaceChangedListener as any);
       workspaceChangedListener = null;
+    }
+  },
+  onChatSummaryProgress: (callback) => {
+    if (chatSummaryProgressListener) ipcRenderer.removeListener('chat:summary-progress', chatSummaryProgressListener as any);
+    chatSummaryProgressListener = (_event, payload) => callback(payload);
+    ipcRenderer.on('chat:summary-progress', chatSummaryProgressListener as any);
+  },
+  offChatSummaryProgress: () => {
+    if (chatSummaryProgressListener) {
+      ipcRenderer.removeListener('chat:summary-progress', chatSummaryProgressListener as any);
+      chatSummaryProgressListener = null;
     }
   },
   commitImport: (req) => invoke('import:commit', req),

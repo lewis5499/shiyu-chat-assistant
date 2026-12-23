@@ -17,6 +17,7 @@ import {
 } from '../src/main/reporting';
 import { emptyContext, newMessagesForContext } from '../src/main/engine/localChat';
 import { retrieveMessages, localAnswer } from '../src/main/engine/retrieval';
+import { buildSentimentSummary, messageSentiment } from '../src/main/engine/analytics';
 
 const NOW = new Date(2026, 11, 23, 10, 20, 0).getTime();
 
@@ -147,5 +148,23 @@ describe('demo dataset & local intelligence', () => {
     const answer = localAnswer('这个月客户反馈里最值得跟进的三件事是什么？', retrieval, ws.messages, '全部会话', period.label, ws.chats);
     expect(answer.answer.length).toBeGreaterThan(40);
     expect(answer.citedMessageIds.length).toBeGreaterThan(0);
+  });
+
+  it('estimates sentiment from text only, including casual expressions and simple negation', () => {
+    const messages = [
+      { id: 's1', type: 'text', text: '哈哈，太可爱了，好喜欢', timestamp: NOW },
+      { id: 's2', type: 'text', text: '今天好烦，想哭', timestamp: NOW },
+      { id: 's3', type: 'text', text: '嗯，好的', timestamp: NOW },
+      { id: 's4', type: 'image', text: '[图片]', timestamp: NOW },
+      { id: 's5', type: 'sticker', text: '[表情]', timestamp: NOW },
+    ] as any;
+    expect(messageSentiment('哈哈，太可爱了')).toBeGreaterThan(0.1);
+    expect(messageSentiment('今天好烦，想哭')).toBeLessThan(-0.1);
+    expect(messageSentiment('不开心')).toBeLessThan(0);
+    const summary = buildSentimentSummary(messages, [], NOW, NOW + 1);
+    expect(summary.positive).toBeGreaterThan(0);
+    expect(summary.negative).toBeGreaterThan(0);
+    expect(summary.positive + summary.neutral + summary.negative).toBeLessThanOrEqual(100);
+    expect(summary.positive + summary.neutral + summary.negative).toBeGreaterThanOrEqual(99);
   });
 });

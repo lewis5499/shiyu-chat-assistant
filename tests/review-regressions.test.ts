@@ -144,30 +144,57 @@ describe('review regression: exact message coverage', () => {
 });
 
 describe('review regression: long AI summaries process every chunk', () => {
-  it('includes middle chunks for a long chat instead of silently sampling first/last chunks', async () => {
+  it('splits, compresses and merges a very long chat without dropping middle chunks', async () => {
     const ws: Workspace = {
       version: 1, demo: false, selfId: 'self', selfName: '我',
       chats: [{ id: 'c_long', platform: 'wechat', name: '长聊天', kind: 'group', category: 'work', color: '#3678ee' }],
       messages: [], tasks: [], contexts: {}, digests: [], reports: [], questions: [], exports: [],
       createdAt: NOW, updatedAt: NOW,
     };
-    for (let i = 0; i < 250; i += 1) {
+    for (let i = 0; i < 600; i += 1) {
       ws.messages.push({
         id: `m_long_${i}`, chatId: 'c_long', senderId: i % 2 ? 'self' : 'u_other',
-        senderName: i % 2 ? '我' : '周然', isSelf: i % 2 === 1, timestamp: NOW - (250 - i) * 1000,
-        type: 'text', text: `标记${i}：` + '需要在本周确认发布事项和负责人安排。'.repeat(32),
+        senderName: i % 2 ? '我' : '周然', isSelf: i % 2 === 1, timestamp: NOW - (600 - i) * 1000,
+        type: 'text', text: `标记${i}：` + '需要在本周确认发布事项和负责人安排。'.repeat(60),
       });
     }
-    const server = await mockServer(() => ({}));
-    const result = await generateDeepSeekChatSummaryInWorkspace(ws, 'c_long', server.config, { now: NOW });
+    const bigText = '长期事实与偏好'.repeat(38);
+    const server = await mockServer((system, user) => {
+      if (system.includes('你正在分次阅读')) {
+        const ids = [...user.matchAll(/\[(m_long_\d+)\]/g)].map((match) => match[1]);
+        return {
+          overview: '本段摘要'.repeat(20),
+          facts: ids.slice(0, 8).map((id) => ({ text: bigText, kind: 'preference', evidenceIds: [id] })),
+          events: ids.slice(8, 14).map((id) => ({ text: bigText, evidenceIds: [id] })),
+          topics: ['长聊天主题', '第二个主题'],
+          highlights: ids.slice(0, 3).map((id) => ({ text: '值得回看的原话', evidenceId: id })),
+          signals: ['后续还要继续确认'],
+        };
+      }
+      if (system.includes('更完整、去重后的阶段摘要')) {
+        return { overview: '合并后的阶段摘要', facts: [{ text: bigText, kind: 'topic', evidenceIds: ['m_long_0'] }], events: [], topics: ['长聊天主题'], highlights: [], signals: [] };
+      }
+      return {};
+    });
+    const progress: string[] = [];
+    const result = await generateDeepSeekChatSummaryInWorkspace(
+      ws,
+      'c_long',
+      { ...server.config, model: 'deepseek-flash' },
+      { now: NOW, onProgress: (item) => progress.push(`${item.stage}:${item.current}/${item.total}`) },
+    );
     expect(result.unchanged).toBe(false);
-    expect(result.digest?.messageCount).toBe(250);
-    expect(ws.contexts.c_long.coveredMessageIds).toHaveLength(250);
+    expect(result.digest?.messageCount).toBe(600);
+    expect(ws.contexts.c_long.coveredMessageIds).toHaveLength(600);
     const all = server.prompts.join('\n');
     expect(all).toContain('标记0：');
-    expect(all).toContain('标记125：');
-    expect(all).toContain('标记249：');
-    expect(server.prompts.filter((p) => p.includes('请阅读以下聊天片段')).length).toBeGreaterThan(8);
+    expect(all).toContain('标记300：');
+    expect(all).toContain('标记599：');
+    expect(server.prompts.filter((p) => p.includes('请阅读以下聊天片段')).length).toBeGreaterThan(10);
+    expect(server.prompts.some((p) => p.includes('更完整、去重后的阶段摘要'))).toBe(true);
+    expect(progress.some((p) => p.startsWith('chunk:'))).toBe(true);
+    expect(progress.some((p) => p.startsWith('merge:'))).toBe(true);
+    expect(progress.at(-1)).toBe('final:1/1');
   });
 });
 

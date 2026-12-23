@@ -97,7 +97,7 @@ bash scripts/build-macos.command
 
 ### 本次测试包验证到哪一步
 
-- Actions 的 macOS runner 上 `npm ci`、40 项自动化测试、Vite/esbuild 构建、universal 打包、DMG/ZIP 生成、artifact 上传全部成功。
+- Actions 的 macOS runner 上 `npm ci`、41 项自动化测试、Vite/esbuild 构建、universal 打包、DMG/ZIP 生成、artifact 上传全部成功。
 - 已把产物下载回本机并核对 SHA-256，与 `RELEASE_CHECKSUMS-mac.txt` 一致。
 - ZIP 内是 `拾语.app`；`Contents/MacOS/拾语` 为 `CAFEBABE` 通用 Mach-O（x64 + arm64 双架构）；包含 `Info.plist`、`icon.icns`、`app.asar` 与随包资源。Info.plist 中 `CFBundleIdentifier=com.shiyu.chatassistant`、版本 `1.0.0`；DMG 是带 `koly` UDIF 尾标识的磁盘镜像。
 - **没有做**：在真实 Mac 上双击运行、导入文件、生成总结、导出、托盘、深色模式与 Gatekeeper 的人工验收；也没有签名、公证。

@@ -229,6 +229,7 @@ export default function WechatImportModal({
                 <p className="wx-range-warn"><AlertTriangle size={13} /> 全部历史可能包含几万到几十万条消息，读取和保存会慢一些。建议先选需要的聊天，或分几次导入。</p>
               )}
             </div>
+            <p className="wx-media-note">图片、语音、视频目前只保留文字占位，原图不会随本机微信导入复制；需要查看原图，请导入包含媒体的导出文件。</p>
 
             <div className="wx-import-block">
               <div className="wx-block-head">

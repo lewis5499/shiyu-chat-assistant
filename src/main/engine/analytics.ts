@@ -26,6 +26,16 @@ const negativeRegex = new RegExp(
   'gi',
 );
 const careRegex = new RegExp( CARE_TERMS.map(escapeRegExp).join('|'), 'gi');
+const MEDIA_PLACEHOLDER_RE = /^\[(?:图片|表情|动画表情|语音|视频|文件|位置|链接|转账|红包|系统消息|通话|联系人|卡片消息|消息类型|文字消息)[^\]]*\]/;
+
+/**
+ * Sentiment is deliberately a transparent local keyword estimate, not an AI
+ * judgement. Media messages only carry a "[图片]" placeholder, so including
+ * them would make every media-heavy chat look overwhelmingly "neutral".
+ */
+function sentimentTextMessages(messages: Message[]): Message[] {
+  return messages.filter((m) => m.type === 'text' && !!m.text && !MEDIA_PLACEHOLDER_RE.test(m.text.trim()));
+}
 
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -40,10 +50,13 @@ export function countMatches(text: string, re: RegExp): number {
 export function messageSentiment(text: string): number {
   if (!text) return 0;
   const normalized = text
-    .replace(/没问题/g, '好的可以')
+    .replace(/没(?:什么)?问题/g, '好的可以')
     .replace(/不麻烦/g, '方便的')
     .replace(/别担心/g, '放心吧')
-    .replace(/不着急/g, '慢慢来');
+    .replace(/不着急/g, '慢慢来')
+    .replace(/不太?开心/g, '难过')
+    .replace(/不太?喜欢/g, '讨厌')
+    .replace(/不太?舒服/g, '难受');
   const pos = countMatches(normalized, positiveRegex);
   const neg = countMatches(normalized, negativeRegex);
   if (pos === 0 && neg === 0) {
@@ -61,7 +74,7 @@ export function sentimentBucket(score: number): 'positive' | 'neutral' | 'negati
 }
 
 export function averageSentiment(messages: Message[]): number {
-  const relevant = messages.filter((m) => m.type !== 'system' && m.text);
+  const relevant = sentimentTextMessages(messages);
   if (relevant.length === 0) return 0;
   return relevant.reduce((sum, m) => sum + messageSentiment(m.text), 0) / relevant.length;
 }
@@ -76,7 +89,7 @@ export function buildSentimentSummary(
   periodStart: number,
   periodEnd: number,
 ): SentimentSummary {
-  const relevant = messages.filter((m) => m.type !== 'system' && m.text);
+  const relevant = sentimentTextMessages(messages);
   let positive = 0;
   let neutral = 0;
   let negative = 0;
@@ -94,7 +107,7 @@ export function buildSentimentSummary(
   const total = Math.max(1, relevant.length);
   const temperature = relevant.length === 0 ? 50 : Math.round(clamp(50 + (scoreSum / relevant.length) * 52, 0, 100));
   const previousTemperature =
-    previousMessages.filter((m) => m.type !== 'system' && m.text).length > 0
+    sentimentTextMessages(previousMessages).length > 0
       ? temperatureFromMessages(previousMessages)
       : undefined;
   const warmth = Math.round(clamp((positive / total) * 100 + Math.min(15, careHits * 3), 0, 100));
@@ -268,4 +281,3 @@ export function median(values: number[]): number {
   const mid = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
-

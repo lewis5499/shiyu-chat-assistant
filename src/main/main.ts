@@ -284,7 +284,14 @@ function registerIpc(): void {
     const now = Date.now();
     const config = aiConfig();
     const result = config
-      ? await generateDeepSeekChatSummaryInWorkspace(ws, req.chatId, config, { now })
+      ? await generateDeepSeekChatSummaryInWorkspace(ws, req.chatId, config, {
+          now,
+          onProgress: (progress) => {
+            if (mainWindow && !mainWindow.isDestroyed()) {
+              try { mainWindow.webContents.send('chat:summary-progress', progress); } catch { /* window may be closing */ }
+            }
+          },
+        })
       : generateLocalChatSummaryInWorkspace(ws, req.chatId, { now });
     if (store.getWorkspace() !== ws) {
       throw new Error('等待结果期间聊天数据发生了变化，这次聊天总结没有保存，请重新生成。');

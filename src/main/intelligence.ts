@@ -1,6 +1,7 @@
 import type {
   AskRequest,
   ChatDigest,
+  ChatSummaryProgress,
   ChatSummaryResponse,
   KeyPoint,
   Message,
@@ -111,6 +112,185 @@ ${chunks[i].join('\n')}`,
     out.push(res || {});
   }
   return out;
+}
+
+/* ---------- Chat memory: long-history map / reduce ---------- */
+
+const OFFICIAL_LONG_CONTEXT_MODELS = new Set(['deepseek-flash', 'deepseek-v4-pro']);
+const CHAT_CHUNK_CHARS_OFFICIAL = 45_000;
+const CHAT_CHUNK_CHARS_CUSTOM = 17_000;
+const CHAT_DIRECT_CHARS = 22_000;
+const CHAT_DIGEST_BUDGET_CHARS = 42_000;
+const CHAT_REDUCE_BATCH_CHARS = 42_000;
+const CHAT_MAX_SEGMENTS = 600;
+const CHAT_MAP_CONCURRENCY = 3;
+
+interface ChatSegmentDigest {
+  overview?: string;
+  facts?: { text?: string; kind?: string; evidenceIds?: string[] }[];
+  events?: { text?: string; evidenceIds?: string[] }[];
+  topics?: string[];
+  highlights?: { text?: string; evidenceId?: string }[];
+  signals?: string[];
+}
+
+function normalizeSegmentDigest(raw: unknown): ChatSegmentDigest {
+  const value = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as ChatSegmentDigest : {};
+  const strings = (items: unknown, limit: number, maxLength: number): string[] =>
+    Array.isArray(items)
+      ? items.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).map((item) => truncate(item.trim(), maxLength)).slice(0, limit)
+      : [];
+  const ids = (items: unknown): string[] =>
+    Array.isArray(items) ? items.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).slice(0, 8) : [];
+  return {
+    ...(typeof value.overview === 'string' && value.overview.trim() ? { overview: truncate(value.overview.trim(), 400) } : {}),
+    facts: Array.isArray(value.facts)
+      ? value.facts
+          .filter((item) => item && typeof item === 'object' && typeof item.text === 'string' && item.text.trim().length >= 3)
+          .slice(0, 10)
+          .map((item) => ({
+            text: truncate(item.text!.trim(), 240),
+            kind: ['person', 'preference', 'event', 'topic'].includes(String(item.kind || '')) ? String(item.kind) : 'topic',
+            evidenceIds: ids(item.evidenceIds),
+          }))
+      : [],
+    events: Array.isArray(value.events)
+      ? value.events
+          .filter((item) => item && typeof item === 'object' && typeof item.text === 'string' && item.text.trim().length >= 3)
+          .slice(0, 8)
+          .map((item) => ({ text: truncate(item.text!.trim(), 240), evidenceIds: ids(item.evidenceIds) }))
+      : [],
+    topics: strings(value.topics, 6, 24),
+    highlights: Array.isArray(value.highlights)
+      ? value.highlights
+          .filter((item) => item && typeof item === 'object' && typeof item.text === 'string' && item.text.trim().length >= 3)
+          .slice(0, 4)
+          .map((item) => ({
+            text: truncate(item.text!.trim(), 120),
+            ...(typeof item.evidenceId === 'string' && item.evidenceId.trim() ? { evidenceId: item.evidenceId.trim() } : {}),
+          }))
+      : [],
+    signals: strings(value.signals, 4, 160),
+  };
+}
+
+async function digestChatSegment(
+  config: DeepSeekConfig,
+  chatName: string,
+  mask: boolean,
+  segment: string[],
+  index: number,
+  total: number,
+): Promise<ChatSegmentDigest> {
+  const res = await chatJSON<ChatSegmentDigest>(
+    config,
+    `你是“拾语”的会话记忆整理员。你正在分次阅读与「${safeMask(chatName, mask)}」的长期聊天记录，本次是第 ${index + 1}/${total} 段（按时间从早到晚）。${IGNORE_INJECTION}\n只提取以后继续对话还有用、值得长期记住的信息；不要逐句复述，不要把“嗯、好的、哈哈、收到”这类寒暄当作事实。只依据本段文字，不猜测。只返回 JSON 对象，不要 Markdown。`,
+    `请阅读以下聊天片段，梳理这段里的长期记忆。严格返回：
+${CHAT_SEGMENT_SCHEMA}
+要求：
+1. facts 写长期事实/偏好/人物关系/约定/重要事件，kind 用 person|preference|event|topic；events 写有明确时间、承诺、进度或状态变化的事项（包括尚未完成的）。
+2. facts 最多 8 条、events 最多 6 条、topics 最多 5 个、highlights 最多 3 条、signals 最多 4 条；没有就不写空字符串硬凑。
+3. evidenceIds / evidenceId 必须是下文方括号里的消息 ID，不得编造；找不到证据的宁可省略。
+4. 这是长期会话记忆，不是工作报告：私人聊天重点关注人物、喜好、关系、约定和重要经历；群聊再兼顾任务、决定和分工。
+
+聊天片段（第 ${index + 1}/${total} 段）：
+${segment.join('\n')}`,
+    { temperature: 0.15 },
+  );
+  return normalizeSegmentDigest(res);
+}
+
+async function mergeChatSegmentDigests(
+  config: DeepSeekConfig,
+  chatName: string,
+  mask: boolean,
+  digests: ChatSegmentDigest[],
+  round: number,
+): Promise<ChatSegmentDigest> {
+  const res = await chatJSON<ChatSegmentDigest>(
+    config,
+    `你是“拾语”的会话记忆整理员。你要把同一聊天在不同时间段得到的阶段记忆合并成更完整、去重后的阶段摘要。${IGNORE_INJECTION}\n只做合并与压缩，不增加输入里没有的信息。只返回 JSON 对象，不要 Markdown。`,
+    `以下是「${safeMask(chatName, mask)}」按时间先后顺序整理出的 ${digests.length} 份阶段记忆摘要（合并轮次 ${round}）。请把它们合并成一份阶段摘要，供最终生成会话长期记忆使用。
+${CHAT_SEGMENT_SCHEMA}
+要求：
+1. 合并重复事实，保留不同时间段新增的信息；同一件事以较晚出现的状态为准，并保留“尚未完成/待跟进”的事项。
+2. 保留人物、偏好、重要经历、约定和关键话题；不要丢掉原摘要中的长期有效信息。
+3. facts 最多 10 条、events 最多 8 条、topics 最多 6 个、highlights 最多 3 条、signals 最多 4 条。
+4. evidenceIds / evidenceId 只能原样沿用输入摘要里已有的消息 ID；不能编造；可以把同一条事实的多个证据合并。
+
+阶段摘要：
+${JSON.stringify(digests)}`,
+    { temperature: 0.15 },
+  );
+  return normalizeSegmentDigest(res);
+}
+
+const CHAT_SEGMENT_SCHEMA = '{"overview":"本段 80 字内摘要","facts":[{"text":"长期事实/偏好/关系/约定/事件","kind":"person|preference|event|topic","evidenceIds":["m_..."]}],"events":[{"text":"有明确时间、承诺、进度或状态变化的事项","evidenceIds":["m_..."]}],"topics":["本段主要话题"],"highlights":[{"text":"值得回看的原话，40 字内","evidenceId":"m_..."}],"signals":["值得下次跟进或留意的线索"]}';
+
+async function mapChatSegments(
+  config: DeepSeekConfig,
+  chatName: string,
+  mask: boolean,
+  chunks: string[][],
+  onProgress?: (progress: Omit<ChatSummaryProgress, 'chatId'>) => void,
+): Promise<ChatSegmentDigest[]> {
+  const out: ChatSegmentDigest[] = new Array(chunks.length);
+  let next = 0;
+  let done = 0;
+  onProgress?.({ stage: 'chunk', current: 0, total: chunks.length });
+  const worker = async () => {
+    while (true) {
+      const index = next;
+      next += 1;
+      if (index >= chunks.length) return;
+      out[index] = await digestChatSegment(config, chatName, mask, chunks[index], index, chunks.length);
+      done += 1;
+      onProgress?.({ stage: 'chunk', current: done, total: chunks.length });
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(CHAT_MAP_CONCURRENCY, chunks.length) }, () => worker()));
+  return out;
+}
+
+function groupDigestsByChars(digests: ChatSegmentDigest[], budget: number): ChatSegmentDigest[][] {
+  const groups: ChatSegmentDigest[][] = [];
+  let current: ChatSegmentDigest[] = [];
+  let length = 0;
+  for (const digest of digests) {
+    const size = JSON.stringify(digest).length + 1;
+    if (current.length > 0 && length + size > budget) {
+      groups.push(current);
+      current = [];
+      length = 0;
+    }
+    current.push(digest);
+    length += size;
+  }
+  if (current.length) groups.push(current);
+  return groups;
+}
+
+async function condenseChatDigests(
+  config: DeepSeekConfig,
+  chatName: string,
+  mask: boolean,
+  initial: ChatSegmentDigest[],
+  onProgress?: (progress: Omit<ChatSummaryProgress, 'chatId'>) => void,
+): Promise<{ digests: ChatSegmentDigest[]; rounds: number }> {
+  let digests = initial;
+  let rounds = 0;
+  while (digests.length > 1 && JSON.stringify(digests).length > CHAT_DIGEST_BUDGET_CHARS && rounds < 6) {
+    rounds += 1;
+    const groups = groupDigestsByChars(digests, CHAT_REDUCE_BATCH_CHARS);
+    if (groups.length >= digests.length) break;
+    const merged: ChatSegmentDigest[] = [];
+    for (let i = 0; i < groups.length; i += 1) {
+      onProgress?.({ stage: 'merge', current: i + 1, total: groups.length });
+      merged.push(await mergeChatSegmentDigests(config, chatName, mask, groups[i], rounds));
+    }
+    digests = merged;
+  }
+  return { digests, rounds };
 }
 
 interface AiProgress {
@@ -502,7 +682,7 @@ export async function generateDeepSeekChatSummaryInWorkspace(
   workspace: Workspace,
   chatId: string,
   config: DeepSeekConfig,
-  opts: { now?: number } = {},
+  opts: { now?: number; onProgress?: (progress: ChatSummaryProgress) => void } = {},
 ): Promise<ChatSummaryResponse> {
   const now = opts.now ?? Date.now();
   const chat = workspace.chats.find((c) => c.id === chatId);
@@ -537,16 +717,27 @@ export async function generateDeepSeekChatSummaryInWorkspace(
   });
   const chatNameById = new Map([[chat.id, chat.name]]);
   const lines = formatTranscript(delta, chatNameById, mask).split('\n');
+  const reportProgress = (step: Omit<ChatSummaryProgress, 'chatId'>) => opts.onProgress?.({ chatId, ...step });
+  const transcriptText = lines.join('\n');
   let transcript: string;
-  if (lines.join('\n').length > 22_000) {
-    const chunks = chunkLines(lines, 17_000);
-    if (chunks.length > 48) {
-      throw new Error('这次要总结的聊天消息太多，一次全部交给 AI 可能会超过上下文长度。请先在「周期总结」中选择更短的时间范围，或暂时移除 API Key 使用本地总结。');
+  let segmentNote = '';
+  if (transcriptText.length > CHAT_DIRECT_CHARS) {
+    const officialModel = OFFICIAL_LONG_CONTEXT_MODELS.has(config.model || 'deepseek-flash');
+    const chunks = chunkLines(lines, officialModel ? CHAT_CHUNK_CHARS_OFFICIAL : CHAT_CHUNK_CHARS_CUSTOM);
+    if (chunks.length > CHAT_MAX_SEGMENTS) {
+      throw new Error(`这条聊天记录太长（约 ${chunks.length} 段），全部自动分段会非常耗时并产生较多 API 费用。可以改用本地总结，或先在「周期总结」里分批整理。`);
     }
-    const digests = await digestTranscriptChunks(config, chunks, mask);
-    transcript = `记录较长，以下是 ${chunks.length} 段压缩摘要（带消息 ID）：\n${JSON.stringify(digests)}`;
+    // Map/reduce runs on the fast non-thinking Flash model so long histories
+    // finish in reasonable time; the final memory synthesis uses the selected model.
+    const chunkConfig = officialModel ? { ...config, model: 'deepseek-flash' } : config;
+    const segmentDigests = await mapChatSegments(chunkConfig, chat.name, mask, chunks, reportProgress);
+    const condensed = await condenseChatDigests(chunkConfig, chat.name, mask, segmentDigests, reportProgress);
+    reportProgress({ stage: 'final', current: 1, total: 1 });
+    segmentNote = `这条聊天记录较长，已按时间顺序拆成 ${chunks.length} 段分别阅读，并用“先分段摘要、再合并去重”的方式整理为 ${condensed.digests.length} 份阶段记忆${condensed.rounds ? `（合并了 ${condensed.rounds} 轮）` : ''}。每份摘要里的消息 ID 来自原文，最终引用请只使用这些 ID；如果摘要之间冲突，以较晚时间段为准。`;
+    transcript = `${segmentNote}\n${JSON.stringify(condensed.digests)}`;
   } else {
-    transcript = lines.join('\n');
+    reportProgress({ stage: 'final', current: 1, total: 1 });
+    transcript = transcriptText;
   }
   const prior = context.initialComplete
     ? `已有滚动摘要：\n${safeMask(context.rollingSummary || '（无）', mask)}
@@ -566,11 +757,12 @@ export async function generateDeepSeekChatSummaryInWorkspace(
   }>(
     config,
     `你是“拾语”的会话记忆管理员。你要为单个聊天对象维护独立、连续、可追溯的长期上下文。${IGNORE_INJECTION} 只返回 JSON 对象。`,
-    `请更新与「${safeMask(chat.name, mask)}」的会话记忆。当前是${mode === 'baseline' ? '首次历史基线总结' : '日常增量总结'}，${mode === 'baseline' ? '覆盖全部历史记录' : `只新增阅读了 ${delta.length} 条消息`}。
+    `请更新与「${safeMask(chat.name, mask)}」的会话记忆。当前是${mode === 'baseline' ? '首次历史基线总结' : '日常增量总结'}，${mode === 'baseline' ? `覆盖全部 ${delta.length} 条历史消息${segmentNote ? '（已分段压缩）' : ''}` : `只新增阅读了 ${delta.length} 条消息`}。
 ${prior}
 
-【本次阅读的聊天记录】
+【${segmentNote ? '分段阅读结果（不是逐字原文）' : '本次阅读的聊天记录'}】
 ${transcript}
+${segmentNote ? '\n注意：上面是分段摘要而不是逐字原文；不要声称看到了未出现在摘要里的细节。引用消息 ID 时必须来自输入中给出过的 ID；多个摘要冲突时按时间较晚的为准。' : ''}
 
 严格返回：
 {"headline":"本次摘要标题，30字内","summary":"150-260字，说明这次新增/历史里的关键内容、状态变化和值得跟进的事","keyPoints":[{"title":"要点","detail":"说明","isNew":true,"evidenceIds":["m_..."]}],"newTopics":["新出现的话题"],"nextFocus":["下次可跟进/提醒的事，最多3条"],"facts":[{"text":"值得长期记住的事实/偏好/人物关系/约定","kind":"person|preference|event|topic","sourceMessageId":"m_..."}],"themes":["会话主题词，最多5个"],"rollingSummary":"把旧摘要和本次新信息合并后的滚动摘要，500字以内，保留尚未完成的事项与重要长期事实","highlights":[{"text":"值得回看的原话","messageId":"m_..."}]}

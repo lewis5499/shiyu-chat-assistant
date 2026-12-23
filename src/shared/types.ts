@@ -348,6 +348,13 @@ export interface ChatSummaryRequest {
   force?: boolean;
 }
 
+export interface ChatSummaryProgress {
+  chatId: string;
+  stage: 'chunk' | 'merge' | 'final';
+  current: number;
+  total: number;
+}
+
 export interface ChatSummaryResponse {
   digest: ChatDigest | null;
   unchanged: boolean;
@@ -448,6 +455,8 @@ export interface ShiYuAPI {
   setWechatSyncEnabled(enabled: boolean): Promise<Workspace>;
   onWorkspaceChanged(callback: (payload: WorkspaceChangedPayload) => void): void;
   offWorkspaceChanged(): void;
+  onChatSummaryProgress(callback: (progress: ChatSummaryProgress) => void): void;
+  offChatSummaryProgress(): void;
   commitImport(req: ImportCommitRequest): Promise<ImportCommitResult>;
   cancelImport(req: { token: string }): Promise<void>;
   saveSettings(req: {

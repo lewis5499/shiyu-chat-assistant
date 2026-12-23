@@ -62,7 +62,7 @@ import {
   toDateKey,
 } from '../../shared/periods';
 import { contextDeltaMessages } from '../../shared/coverage';
-import type { ChatDigest, Message, ReplyResult } from '../../shared/types';
+import type { ChatDigest, ChatSummaryProgress, Message, ReplyResult } from '../../shared/types';
 
 type ChatTab = 'timeline' | 'memory' | 'insights';
 
@@ -72,6 +72,7 @@ export default function Chats() {
   const localWechat = window.shiyu.platform === 'win32';
   const [tab, setTab] = useState<ChatTab>('timeline');
   const [busy, setBusy] = useState(false);
+  const [summaryProgress, setSummaryProgress] = useState<ChatSummaryProgress | null>(null);
   const [replyOpen, setReplyOpen] = useState(false);
   const [lightbox, setLightbox] = useState<Message | null>(null);
   const chat = workspace.chats.find((c) => c.id === activeChatId) || workspace.chats[0];
@@ -122,8 +123,15 @@ export default function Chats() {
     );
   }
 
+  const progressText = summaryProgress
+    ? summaryProgress.stage === 'chunk'
+      ? (summaryProgress.current > 0 ? `分段阅读 ${summaryProgress.current}/${summaryProgress.total}` : '正在分段阅读…')
+      : summaryProgress.stage === 'merge'
+        ? `合并摘要 ${summaryProgress.current}/${summaryProgress.total}`
+        : '整理最终摘要…'
+    : '';
   const summaryLabel = busy
-    ? '正在整理…'
+    ? (progressText || '正在整理…')
     : pending.length === 0 && context?.initialComplete
       ? '已总结全部消息'
       : !context?.initialComplete
@@ -137,6 +145,10 @@ export default function Chats() {
       return;
     }
     setBusy(true);
+    setSummaryProgress(null);
+    window.shiyu.onChatSummaryProgress((progress) => {
+      if (progress.chatId === chat.id) setSummaryProgress(progress);
+    });
     try {
       const res = await window.shiyu.summarizeChat({ chatId: chat.id });
       await refresh();
@@ -145,6 +157,8 @@ export default function Chats() {
     } catch (error) {
       toast(`总结没有完成：${(error as Error).message}`, 'error');
     } finally {
+      window.shiyu.offChatSummaryProgress();
+      setSummaryProgress(null);
       setBusy(false);
     }
   }
@@ -160,7 +174,7 @@ export default function Chats() {
         </div>
         <div className="page-actions">
           <button className="btn secondary" onClick={() => setReplyOpen(true)}><WandSparkles size={15} /> 回复建议</button>
-          <button className="btn primary" onClick={summarize} disabled={busy || (pending.length === 0 && !!context?.initialComplete)}>
+          <button className="btn primary" onClick={summarize} disabled={busy || (pending.length === 0 && !!context?.initialComplete)} title="消息较多时会自动分段阅读、逐段压缩并合并，再生成摘要">
             {busy ? <span className="spinner" /> : pending.length === 0 && context?.initialComplete ? <Check size={15} /> : <Sparkles size={15} />}
             {summaryLabel}
           </button>
@@ -213,7 +227,7 @@ export default function Chats() {
         {lightbox?.mediaRef ? (
           <img className="lightbox-image" src={window.shiyu.mediaUrl(lightbox.mediaRef)} alt={lightbox.mediaName || '图片'} />
         ) : (
-          <EmptyState compact icon={<ImageIcon size={22} />} title="没有找到图片文件" description="这条记录只有图片的名称，没有原始图片文件。" />
+          <EmptyState compact icon={<ImageIcon size={22} />} title="这条记录没有附带图片文件" description="本机微信导入目前只保留图片占位，原图没有复制到拾语；从包含图片的导出文件导入后可以在这里预览。" />
         )}
         {lightbox?.text && <p className="lightbox-caption">{lightbox.text}</p>}
       </Modal>
@@ -332,7 +346,7 @@ function ChatTimeline({
                             <img src={window.shiyu.mediaUrl(m.mediaRef)} alt={m.mediaName || '图片'} loading="lazy" />
                           </button>
                         ) : (
-                          <div className="media-missing"><ImageIcon size={18} /><span>{m.mediaName || '图片'}（没有找到图片文件）</span></div>
+                        <div className="media-missing"><ImageIcon size={18} /><span>{m.mediaName ? `${m.mediaName}（原图未包含在导入记录中）` : '图片（本机微信导入暂未包含原图）'}</span></div>
                         )
                       )}
                       {m.type === 'voice' && (
@@ -404,7 +418,7 @@ function ChatMemory({
         </div>
       )}
       {digests.length === 0 && (
-        <div className="card"><EmptyState icon={<BookOpen size={22} />} title="还没有整理过这个聊天" description="第一次总结会从头看完所有历史消息，并整理出摘要、长期记忆和常聊的话题。" action={<button className="btn primary" onClick={onSummarize} disabled={busy}><Sparkles size={15} /> 总结全部历史消息</button>} /></div>
+        <div className="card"><EmptyState icon={<BookOpen size={22} />} title="还没有整理过这个聊天" description="第一次总结会从头看完所有历史消息，并整理出摘要、长期记忆和常聊的话题。消息多时会自动分段阅读、逐段压缩合并，再汇总；过程中顶部会显示进度。" action={<button className="btn primary" onClick={onSummarize} disabled={busy}><Sparkles size={15} /> 总结全部历史消息</button>} /></div>
       )}
       {visibleDigests.map((d) => (
         <article className="card digest-card" key={d.id}>
@@ -557,7 +571,7 @@ function ChatInsights({ messages, chatColor }: { messages: Message[]; chatColor:
         <div className="stat-card accent"><div className="stat-top"><span>消息总数</span><span className="stat-icon"><MessageCircle size={16} /></span></div><div className="stat-value-row"><strong>{messages.length}</strong><span className="stat-unit">条</span></div></div>
         <div className="stat-card"><div className="stat-top"><span>平均每条字数</span><span className="stat-icon"><FileText size={16} /></span></div><div className="stat-value-row"><strong>{avgChars}</strong><span className="stat-unit">字</span></div></div>
         <div className="stat-card"><div className="stat-top"><span>媒体消息</span><span className="stat-icon"><ImageIcon size={16} /></span></div><div className="stat-value-row"><strong>{mediaCount}</strong><span className="stat-unit">条</span></div></div>
-        <div className="stat-card"><div className="stat-top"><span>情绪温度</span><span className="stat-icon"><Sparkles size={16} /></span></div><div className="stat-value-row"><strong>{sentiment.temperature}</strong><span className="stat-unit">/ 100</span></div></div>
+        <div className="stat-card"><div className="stat-top"><span title="本地积极/消极词表估算，不是 AI 语义判断；仅作趋势参考">情绪估算</span><span className="stat-icon"><Sparkles size={16} /></span></div><div className="stat-value-row"><strong>{sentiment.temperature}</strong><span className="stat-unit">/ 100</span></div></div>
       </section>
       <div className="insight-grid">
         <section className="card report-section">
@@ -565,9 +579,10 @@ function ChatInsights({ messages, chatColor }: { messages: Message[]; chatColor:
           <VolumeAreaChart data={daily} height={220} />
         </section>
         <section className="card report-section">
-          <div className="section-head"><div className="section-head-title"><span className="section-icon"><BrainCircuit size={16} /></span><div><h3>情绪与活跃时间</h3></div></div></div>
+          <div className="section-head"><div className="section-head-title"><span className="section-icon"><BrainCircuit size={16} /></span><div><h3>情绪估算与活跃时间</h3></div></div></div>
           <SentimentBars positive={sentiment.positive} neutral={sentiment.neutral} negative={sentiment.negative} />
           <div className="sentiment-legend"><span><i className="positive" /> 积极 {sentiment.positive}%</span><span><i className="neutral" /> 中性 {sentiment.neutral}%</span><span><i className="negative" /> 消极 {sentiment.negative}%</span></div>
+          <p className="sentiment-note">按本地积极 / 消极词表估算（只统计文字，已排除图片、语音等媒体占位）。反话、表情和上下文可能判断不准，仅作趋势参考。</p>
           <HourBars data={hours} />
         </section>
         <section className="card report-section">
