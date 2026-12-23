@@ -11,6 +11,7 @@ if not exist "%APP%" (
 )
 set "SHIYU_DATA_DIR=%ROOT%data"
 set "SHIYU_USER_DATA_DIR=%ROOT%profile"
+set "ELECTRON_RUN_AS_NODE="
 if not exist "%ROOT%profile" mkdir "%ROOT%profile"
 start "" "%APP%" --no-sandbox --disable-gpu --user-data-dir="%ROOT%profile"
 endlocal
