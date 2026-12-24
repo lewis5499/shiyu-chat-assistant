@@ -8,6 +8,7 @@ import type {
   Workspace,
 } from '../shared/types';
 import type { PeriodInfo } from '../shared/periods';
+import { isStaleTask } from '../shared/tasks';
 import { reportDeltaMessages } from '../shared/coverage';
 import {
   findReport,
@@ -48,11 +49,18 @@ export function capWorkspaceDigests(workspace: Workspace, perChat = 80): void {
 export function mergeTasksIntoWorkspace(
   workspace: Workspace,
   incoming: Task[],
+  now = Date.now(),
 ): number {
   let added = 0;
+  const wantedSources = new Set(incoming.flatMap((t) => t.sourceMessageIds || []));
+  const sourceTimes = new Map<string, number>();
+  if (wantedSources.size) {
+    for (const message of workspace.messages) if (wantedSources.has(message.id)) sourceTimes.set(message.id, message.timestamp);
+  }
+  const usable = incoming.filter((task) => !isStaleTask(task, sourceTimes, now));
   const seen = new Set(workspace.tasks.map((t) => `${t.chatId || ''}|${normalizeTitle(t.title)}`));
   const ids = new Set(workspace.tasks.map((t) => t.id));
-  for (const task of incoming) {
+  for (const task of usable) {
     const key = `${task.chatId || ''}|${normalizeTitle(task.title)}`;
     if (seen.has(key)) continue;
     if (ids.has(task.id)) {
@@ -183,7 +191,7 @@ export function generateLocalSummaryInWorkspace(
   });
   workspace.reports = workspace.reports.filter((r) => r.id !== previousReport?.id).concat(report);
   const incoming = tasksFromProgress(report.progress, workspace, now, 'local').slice(0, 10);
-  const addedTasks = mergeTasksIntoWorkspace(workspace, incoming);
+  const addedTasks = mergeTasksIntoWorkspace(workspace, incoming, now);
   return { report, reused: false, addedTasks, period, chatIds, scopeLabel: label };
 }
 
@@ -221,6 +229,7 @@ export function generateLocalChatSummaryInWorkspace(
   const addedTasks = mergeTasksIntoWorkspace(
     workspace,
     tasksFromProgress(result.progress, workspace, now, 'local').slice(0, 4),
+    now,
   );
   workspace.updatedAt = now;
   return { digest: result.digest, unchanged: false, context: result.context, addedTasks };

@@ -11,6 +11,35 @@ export function deadline(task: Pick<Task, 'dueAt' | 'status'>, now = Date.now())
   return date <= addDaysKey(today, 7) ? 'soon' : 'later';
 }
 
+/** How long an overdue task may stay on the homepage as still actionable. */
+export const STALE_TASK_DUE_DAYS = 14;
+/** Auto-extracted tasks from source messages older than this are historical noise. */
+export const STALE_AUTO_TASK_SOURCE_DAYS = 30;
+
+/**
+ * Decide whether an auto-generated / overdue task has become historical noise.
+ * It is still kept in the workspace and visible in the full task board, but the
+ * homepage should focus on current, actionable items. Manual tasks are never
+ * hidden solely because their source message is old; overdue manual tasks are
+ * treated the same as automatic ones.
+ */
+export function isStaleTask(
+  task: Pick<Task, 'status' | 'dueAt' | 'origin' | 'createdAt' | 'sourceMessageIds'>,
+  sourceTimes?: ReadonlyMap<string, number>,
+  now = Date.now(),
+): boolean {
+  if (task.status === 'done') return false;
+  const hasDue = Number.isFinite(task.dueAt);
+  if (hasDue && task.dueAt! < now - STALE_TASK_DUE_DAYS * 86400000) return true;
+  if (task.origin === 'manual') return false;
+  let latestSource = 0;
+  for (const id of task.sourceMessageIds || []) latestSource = Math.max(latestSource, sourceTimes?.get(id) || 0);
+  const noCurrentDeadline = !hasDue || task.dueAt! < now;
+  if (latestSource && latestSource < now - STALE_AUTO_TASK_SOURCE_DAYS * 86400000 && noCurrentDeadline) return true;
+  if (!latestSource && task.createdAt < now - STALE_AUTO_TASK_SOURCE_DAYS * 86400000 && noCurrentDeadline) return true;
+  return false;
+}
+
 export function saveTask(ws: Workspace, input: TaskInput, newId: string, now = Date.now()): Task {
   const existing = input.id ? ws.tasks.find(t => t.id === input.id) : undefined;
   if (input.id && !existing) throw new Error('待办已被删除，请重新打开。');

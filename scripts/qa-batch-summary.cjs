@@ -24,8 +24,9 @@ const callCounts = { summary: 0, map: 0, portrait: 0, selfPortrait: 0, other: 0 
 let unknownPrompt = '';
 
 function firstRef(text) {
-  const match = String(text || '').match(/\[([A-Za-z0-9_:-]+)\]/);
-  return match ? match[1] : '';
+  // Use the newest transcript row so the task has a current source message.
+  const matches = [...String(text || '').matchAll(/\[([A-Za-z0-9_:-]+)\]/g)];
+  return matches.length ? matches[matches.length - 1][1] : '';
 }
 
 function summaryPayload(prompt) {
@@ -38,6 +39,7 @@ function summaryPayload(prompt) {
     newTopics: ['批量测试主题'], nextFocus: ['确认尚未完成的时间点'],
     facts: [{ text: '批量测试中记下了一个长期偏好和后续约定。', kind: 'preference', sourceMessageId: ref }],
     themes: ['批量测试', '工作协作'], rollingSummary: '这是一份用于批量测试的长期上下文摘要，保留背景、约定、偏好、边界以及尚未完成的事项。', highlights: [],
+    tasks: ref ? [{ title: '确认批量测试的后续安排', detail: '请在下次沟通前确认尚未完成的时间点，并回复对方；没有新的截止日期就按原计划推进。', status: 'todo', owner: '你', project: '工作', evidenceIds: [ref] }] : [],
   };
 }
 function mapPayload() {
@@ -152,6 +154,9 @@ async function main() {
   await page.locator('.batch-result-hero.is-done').waitFor();
   await sleep(700);
   const after = await ws();
+  const aiTasks = after.tasks.filter((task) => task.title.includes('批量测试的后续安排'));
+  assert.equal(aiTasks.length, before.chats.length, 'one explicit AI task per chat, no regex false positives');
+  assert.ok(aiTasks.every((task) => task.origin === 'deepseek' && task.sourceMessageIds.length === 1));
   assert.ok(after.chats.every((chat) => after.contexts[chat.id]?.initialComplete), 'all selected chats got a context');
   assert.ok(after.chats.every((chat) => after.contexts[chat.id]?.memoryMap), 'all selected chats got a memory map');
   assert.ok((after.chatPortraits || []).length > 0, 'portraits were created');

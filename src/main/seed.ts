@@ -882,7 +882,7 @@ export function createDemoWorkspace(opts: DemoWorkspaceOptions): Workspace {
       context = res.context;
       ws.contexts[chat.id] = context;
       ws.digests.push(res.digest);
-      mergeTasksIntoWorkspace(ws, tasksFromProgress(res.progress, ws, now, 'local').slice(0, 4));
+      mergeTasksIntoWorkspace(ws, tasksFromProgress(res.progress, ws, now, 'local').slice(0, 4), now);
     }
     if (yday.length > 0) {
       const res = generateLocalChatDigest({
@@ -896,7 +896,7 @@ export function createDemoWorkspace(opts: DemoWorkspaceOptions): Workspace {
       });
       ws.contexts[chat.id] = res.context;
       ws.digests.push(res.digest);
-      mergeTasksIntoWorkspace(ws, tasksFromProgress(res.progress, ws, now, 'local').slice(0, 3));
+      mergeTasksIntoWorkspace(ws, tasksFromProgress(res.progress, ws, now, 'local').slice(0, 3), now);
     }
   }
 

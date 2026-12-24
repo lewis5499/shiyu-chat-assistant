@@ -1,4 +1,4 @@
-import { deadline } from '../../shared/tasks';
+import { deadline, isStaleTask } from '../../shared/tasks';
 import { useMemo, useState } from 'react';
 import {
   ArrowRight,
@@ -84,15 +84,19 @@ export default function Dashboard() {
   const weekReport = findReport(workspace.reports, week.key, 'all');
   const sevenDays = useMemo(() => buildSevenDays(workspace, now), [workspace.messages, now]);
   const activeChats = new Set(todayMsgs.map((m) => m.chatId)).size;
-  const activeTasks = useMemo(
-    () => workspace.tasks
-      .filter((t) => t.status !== 'done')
+  const activeTasks = useMemo(() => {
+    const wanted = new Set(workspace.tasks.flatMap((task) => task.sourceMessageIds || []));
+    const sourceTimes = new Map<string, number>();
+    if (wanted.size) {
+      for (const message of workspace.messages) if (wanted.has(message.id)) sourceTimes.set(message.id, message.timestamp);
+    }
+    return workspace.tasks
+      .filter((t) => t.status !== 'done' && !isStaleTask(t, sourceTimes))
       .sort((a, b) => {
         const order: Record<string, number> = { blocked: 0, doing: 1, todo: 2, done: 3 };
         return order[a.status] - order[b.status] || (a.dueAt ?? 9e15) - (b.dueAt ?? 9e15) || b.priority.localeCompare(a.priority);
-      }),
-    [workspace.tasks],
-  );
+      });
+  }, [workspace.tasks, workspace.messages]);
   const blockedTasks = activeTasks.filter((t) => t.status === 'blocked').length;
   const temperature = todayReport?.sentiment.temperature ?? (todayMsgs.length ? temperatureFromMessages(todayMsgs) : 55);
   const tempDelta = todayReport?.sentiment.previousTemperature != null
@@ -343,7 +347,7 @@ export default function Dashboard() {
                   <StatusPill status={task.status} />
                 </button>
               ))}
-              {activeTasks.length === 0 && <EmptyState compact icon={<CheckCircle2 size={18} />} title="暂时没有待办事项" />}
+              {activeTasks.length === 0 && <EmptyState compact icon={<CheckCircle2 size={18} />} title="暂时没有需要跟进的待办" description={workspace.tasks.some((t) => t.status !== 'done') ? '很久以前的自动待办已隐藏，可以在「待办」页查看或清理。' : undefined} />}
             </div>
           </article>
         </section>

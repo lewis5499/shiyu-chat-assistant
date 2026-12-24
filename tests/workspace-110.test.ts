@@ -161,7 +161,7 @@ it('links edits to the original evidence, rejects stale edits and protects manua
   expect(edit.sourceMessageIds).toEqual([ws.messages[0].id]);
   expect(() => saveTask(ws,{...task,id:first.id,updatedAt:now},'ignored',now + 2)).toThrow(/变更/);
   expect(() => saveTask(ws,{...task,messageId:'missing'},'unknown')).toThrow(/原消息/);
-  mergeTasksIntoWorkspace(ws, Array.from({length:180},(_,i) => ({...edit,origin:'local',title:'建议'+i,id:'auto'+i})));
+  mergeTasksIntoWorkspace(ws, Array.from({length:180},(_,i) => ({...edit,origin:'local',title:'建议'+i,id:'auto'+i})), now);
   expect(ws.tasks).toHaveLength(141);
   expect(ws.tasks).toContainEqual(edit);
 });
