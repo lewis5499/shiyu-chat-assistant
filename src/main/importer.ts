@@ -51,7 +51,7 @@ export interface ParsedImport {
   chats: ParsedChat[];
   warnings: string[];
   isShiyuArchive: boolean;
-  sourceKind?: 'export-files';
+  sourceKind?: 'export-files' | 'wechat-local';
   archivePath?: string;
   archiveSelfId?: string;
   archiveSelfName?: string;

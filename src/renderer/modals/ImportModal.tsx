@@ -101,7 +101,7 @@ export default function ImportModal({
       footer={
         <>
           <div className="import-footer-note">
-            <ShieldCheck size={13} /> 文件只在这台电脑上解析
+            <ShieldCheck size={13} /> {preview.sourceKind === 'wechat-local' ? '直接从本机微信数据库读取，不会上传' : '文件只在这台电脑上解析，不会上传'}
           </div>
           <div className="modal-footer-actions">
             <button className="btn secondary" onClick={close} disabled={busy}>取消</button>
@@ -144,6 +144,7 @@ export default function ImportModal({
       <section className="import-section">
         <div className="import-section-head">
           <div><strong><UserRound size={14} /> 哪一位是你？</strong></div>
+          {preview.sourceKind === 'wechat-local' && <span className="badge-soft"><ShieldCheck size={11} /> 来自本机微信数据库</span>}
           {preview.sourceKind === 'export-files' && <span className="badge-soft"><ShieldCheck size={11} /> 批量导入</span>}
           {preview.isShiyuArchive && <span className="badge-soft"><ShieldCheck size={11} /> 文件里已经标明了你是谁</span>}
         </div>

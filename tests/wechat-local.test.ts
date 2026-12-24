@@ -5,11 +5,11 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { zstdCompressSync } from 'node:zlib';
 import { afterAll, describe, expect, it } from 'vitest';
-import { listWechatDatabases, mergeWechatUpdatesIntoWorkspace, parseWechatDatabases } from '../src/main/wechatLocal';
+import { fetchWechatUpdates, listWechatChats, listWechatDatabases, macWechatDataRoots, mergeWechatUpdatesIntoWorkspace, parseWechatDatabases, prepareWechatLocalImport, snapshotWechatSignatures, wechatKeyToolName } from '../src/main/wechatLocal';
 import type { Workspace } from '../src/shared/types';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'shiyu-wechat-local-'));
-const now = new Date(2026, 11, 23, 10, 20, 0).getTime();
+const now = Date.UTC(2026, 11, 23, 2, 20, 0);
 const nowSec = Math.floor(now / 1000);
 const md5 = (text: string) => crypto.createHash('md5').update(text).digest('hex');
 
@@ -18,8 +18,8 @@ afterAll(() => {
   try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* ignore */ }
 });
 
-function buildSyntheticWechat(): string {
-  const decrypted = path.join(root, 'decrypted');
+function buildSyntheticWechat(subdir = 'decrypted'): string {
+  const decrypted = path.join(root, subdir);
   const messageDir = path.join(decrypted, 'message');
   const contactDir = path.join(decrypted, 'contact');
   fs.mkdirSync(messageDir, { recursive: true });
@@ -68,6 +68,7 @@ function buildSyntheticWechat(): string {
   raw.close();
   return decrypted;
 }
+
 
 describe('WeChat 4 local database parser', () => {
   it('reads text via FTS, media placeholders, system messages, self identity and recency window', () => {
@@ -158,5 +159,64 @@ describe('WeChat 4 local database parser', () => {
     } finally {
       delete process.env.SHIYU_WECHAT_DB_DIR;
     }
+  });
+
+  it('detects macOS database roots and chooses the matching helper', () => {
+    expect(wechatKeyToolName('win32')).toBe('wcdb_key_tool_windows.py');
+    expect(wechatKeyToolName('darwin')).toBe('wcdb_key_tool_macos.py');
+    expect(macWechatDataRoots('/Users/demo')).toContain(
+      path.join('/Users/demo', 'Library', 'Containers', 'com.tencent.xinWeChat', 'Data', 'Documents', 'xwechat_files'),
+    );
+    expect(macWechatDataRoots('/Users/demo')).toContain(path.join('/Users/demo', 'Documents', 'xwechat_files'));
+  });
+
+  it('decrypts SQLCipher fixtures and returns chat lists and previews using explicit keys', async () => {
+    const fixture = path.join(__dirname, 'fixtures', 'wechat');
+    const dbDir = path.join(root, 'pipeline', 'xwechat_files', 'wxid_self_b432', 'db_storage');
+    fs.cpSync(fixture, dbDir, { recursive: true });
+    const keysPath = path.join(dbDir, 'keys.json');
+    const list = await listWechatChats({ dbDir, keysPath });
+    expect(list.accountName).toBe('wxid_self_b432');
+    expect(list.selfUsername).toBe('wxid_self');
+    expect(list.chats.map((chat) => chat.name)).toEqual(expect.arrayContaining(['周然', '项目群']));
+    const prepared = await prepareWechatLocalImport({} as Workspace, {
+      dbDir, keysPath, startMs: now - 30 * 86_400_000, endMs: now, chatUsernames: ['wxid_friend'], now,
+    });
+    expect(prepared.parsed.sourceKind).toBe('wechat-local');
+    expect(prepared.parsed.chats.map((chat) => chat.name)).toEqual(['周然']);
+    expect(prepared.messageCount).toBeGreaterThan(0);
+    expect(prepared.parsed.chats[0].messages.map((message) => message.text)).toContain('你好，明天见');
+    expect(prepared.parsed.chats[0].messages.map((message) => message.text)).not.toContain('很久以前的消息');
+    const unchanged = await fetchWechatUpdates({
+      dbDir, keysPath, accountName: 'wxid_self_b432', chatUsernames: ['wxid_friend'], cursorMs: now - 30 * 86_400_000,
+      signatures: prepared.signatures, now,
+    });
+    expect(unchanged.messageCount).toBe(0);
+    expect(unchanged.parsed).toBeNull();
+  });
+
+  it('detects changed encrypted shards and returns both received and sent updates', async () => {
+    const fixture = path.join(__dirname, 'fixtures', 'wechat');
+    const updatedFixture = path.join(__dirname, 'fixtures', 'wechat-updated');
+    const dbDir = path.join(root, 'updated', 'xwechat_files', 'wxid_self_b432', 'db_storage');
+    fs.cpSync(fixture, dbDir, { recursive: true });
+    const keysPath = path.join(dbDir, 'keys.json');
+    const signatures = snapshotWechatSignatures(dbDir);
+    for (const file of ['message/message_0.db', 'message/message_fts.db']) {
+      fs.copyFileSync(path.join(updatedFixture, file), path.join(dbDir, file));
+      const future = new Date(Date.now() + 3000); fs.utimesSync(path.join(dbDir, file), future, future);
+    }
+    const current = snapshotWechatSignatures(dbDir);
+    expect(current['message/message_0.db']).not.toBe(signatures['message/message_0.db']);
+    const result = await fetchWechatUpdates({
+      dbDir, keysPath, accountName: 'wxid_self_b432', chatUsernames: ['wxid_friend'],
+      cursorMs: now - 60_000, signatures, now: now + 10_000,
+    });
+    expect(result.parsed?.chats).toHaveLength(1);
+    const texts = result.parsed?.chats[0].messages.map((message) => message.text) || [];
+    expect(texts).toEqual(expect.arrayContaining(['自动同步的新消息', '我发出的同步消息']));
+    expect(result.parsed?.chats[0].messages.find((message) => message.text === '我发出的同步消息')?.senderId).toBe('wxid_self');
+    expect(result.signatures).toEqual(current);
+    expect(result.messageCount).toBe(8);
   });
 });

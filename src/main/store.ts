@@ -230,6 +230,7 @@ export function validateWorkspace(raw: unknown): Workspace {
   if (raw.wechatSync !== undefined) {
     const sync = raw.wechatSync;
     if (!isRecord(sync) || typeof sync.enabled !== 'boolean' || typeof sync.dbDir !== 'string'
+      || (sync.source !== undefined && sync.source !== 'wechat-local' && sync.source !== 'export-file')
       || typeof sync.accountName !== 'string' || !stringArray(sync.chatUsernames) || !finiteNumber(sync.cursorMs)
       || (sync.lastSyncAt !== undefined && !finiteNumber(sync.lastSyncAt))
       || (sync.lastError !== undefined && typeof sync.lastError !== 'string')
@@ -425,10 +426,14 @@ export class AppStore {
 
   save(): void {
     this.workspace.updatedAt = this.now();
-    this.writeJsonAtomic(this.workspacePath, { ...this.workspace, wechatSync: undefined });
+    // Local WeChat sync resumes after a restart, so its state belongs in workspace.json
+    // and its automatic backup. Export-file tracking stays session-only (1.2.0 safety rule).
+    const localSync = !!this.workspace.wechatSync && this.workspace.wechatSync.source !== 'export-file' && this.workspace.wechatSync.dbDir !== 'session';
+    const persisted = localSync ? this.workspace : { ...this.workspace, wechatSync: undefined };
+    this.writeJsonAtomic(this.workspacePath, persisted);
     // Keep the automatic backup fresh after every save. The main file is written
     // atomically first; a backup failure must not make a successful save look failed.
-    try { this.writeJsonAtomic(this.workspaceBackupPath, { ...this.workspace, wechatSync: undefined }); } catch { /* best effort */ }
+    try { this.writeJsonAtomic(this.workspaceBackupPath, persisted); } catch { /* best effort */ }
   }
 
   private writeJsonAtomic(file: string, value: unknown): void {

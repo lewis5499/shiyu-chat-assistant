@@ -27,6 +27,7 @@ import MessageSearch from './modals/MessageSearch';
 import Sidebar from './layout/Sidebar';
 import ImportModal from './modals/ImportModal';
 import WechatImportModal from './modals/WechatImportModal';
+import BatchImportModal from './modals/BatchImportModal';
 import EvidenceModal from './modals/EvidenceModal';
 import Dashboard from './pages/Dashboard';
 import Reports from './pages/Reports';
@@ -98,6 +99,7 @@ export default function App() {
   const [evidenceId, setEvidenceId] = useState<string | null>(null);
   const [importPreview, setImportPreview] = useState<ImportPreview | null>(null);
   const [wechatPickerOpen, setWechatPickerOpen] = useState(false);
+  const [batchPickerOpen, setBatchPickerOpen] = useState(false);
   const [windowMaximized, setWindowMaximized] = useState(false);
   const [importing, setImporting] = useState(false);
   const [fatal, setFatal] = useState('');
@@ -153,7 +155,8 @@ export default function App() {
         const now = Date.now();
         if (now - syncToastAt.current > 8000) {
           syncToastAt.current = now;
-          toast(`已自动同步 ${payload.added} 条导出文件中的新消息。`, 'success');
+          const source = payload.workspace.wechatSync?.dbDir === 'session' ? '导出文件' : '本机微信';
+          toast(`已自动同步 ${payload.added} 条${source}新消息。`, 'success');
         }
       }
       setActiveChatId((prev) => prev && payload.workspace.chats.some((chat) => chat.id === prev) ? prev : payload.workspace.chats[0]?.id || '');
@@ -237,7 +240,11 @@ export default function App() {
   const openWechatImport = useCallback(() => {
     if (importingRef.current) return;
     setWechatPickerOpen(true);
-  }, [toast]);
+  }, []);
+  const openBatchImport = useCallback(() => {
+    if (importingRef.current) return;
+    setBatchPickerOpen(true);
+  }, []);
 
   const ctxValue: AppContextValue | null = useMemo(() => {
     if (!workspace || !settings || !boot) return null;
@@ -262,11 +269,12 @@ export default function App() {
       openEvidence: setEvidenceId,
       openImport,
       openWechatImport,
+      openBatchImport,
       importing,
       theme,
       setTheme: setThemeState,
     };
-  }, [workspace, settings, boot, page, activeChatId, focusMessageId, reportPreset, askPrompt, refresh, refreshSettings, navigate, toast, openImport, openWechatImport, importing, theme]);
+  }, [workspace, settings, boot, page, activeChatId, focusMessageId, reportPreset, askPrompt, refresh, refreshSettings, navigate, toast, openImport, openWechatImport, openBatchImport, importing, theme]);
 
   if (loading) {
     return (
@@ -398,6 +406,14 @@ export default function App() {
         onClose={() => setWechatPickerOpen(false)}
         onPreview={(preview) => {
           setWechatPickerOpen(false);
+          setImportPreview(preview);
+        }}
+      />
+      <BatchImportModal
+        open={batchPickerOpen}
+        onClose={() => setBatchPickerOpen(false)}
+        onPreview={(preview) => {
+          setBatchPickerOpen(false);
           setImportPreview(preview);
         }}
       />

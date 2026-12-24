@@ -39,7 +39,10 @@ export interface AppContextValue {
   toast: (message: string, kind?: 'success' | 'error' | 'info') => void;
   openEvidence: (messageId: string) => void;
   openImport: () => void;
+  /** Direct local WeChat database flow (Windows/macOS). */
   openWechatImport: () => void;
+  /** Batch export-file import flow (1.1). */
+  openBatchImport: () => void;
   importing: boolean;
   theme: 'light' | 'dark';
   setTheme: (theme: 'light' | 'dark') => void;

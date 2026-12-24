@@ -17,6 +17,12 @@ extraResources:
     to: demo-media
   - from: build/icon.png
     to: icon.png
+  - from: tools/wechat-local
+    to: wechat-local
+    filter:
+      - '**/*'
+      - '!**/__pycache__/**'
+      - '!**/*.pyc'
 win:
   extraFiles:
     - from: 启动拾语-兼容模式.cmd

@@ -357,6 +357,8 @@ export interface SelfPortraitDoc {
 }
 
 export interface WechatSyncState {
+  /** Missing values come from 1.2.0: dbDir === 'session' means export-file tracking. */
+  source?: 'wechat-local' | 'export-file';
   enabled: boolean;
   dbDir: string;
   accountName: string;
@@ -381,7 +383,11 @@ export interface WechatChatInfo {
 
 export interface WechatChatList {
   accountName: string;
-  selectionId: string;
+  /** Present for batch-file selection (import:list-files). */
+  selectionId?: string;
+  /** Present for direct local WeChat reading. */
+  dbDir?: string;
+  selfUsername?: string;
   chats: WechatChatInfo[];
 }
 
@@ -531,7 +537,7 @@ export interface ImportPreview {
   warnings: string[];
   mediaCount: number;
   isShiyuArchive: boolean;
-  sourceKind?: 'export-files';
+  sourceKind?: 'export-files' | 'wechat-local';
   watchable?: boolean;
   replaceableChatCount: number;
 }
@@ -578,8 +584,11 @@ export interface ShiYuAPI {
   exportReportText(req: { reportId: string; markdown: string }): Promise<{ canceled: boolean; path?: string }>;
   revealPath(path: string): Promise<void>;
   openExternal(url: string): Promise<void>;
-  pickImportFile(source?: 'file' | 'wechat', options?: WechatImportRequest): Promise<{ canceled: boolean; preview?: ImportPreview }>;
+  pickImportFile(source?: 'file' | 'wechat' | 'batch', options?: WechatImportRequest): Promise<{ canceled: boolean; preview?: ImportPreview }>;
+  /** Direct local WeChat database picker (Windows and macOS). */
   listWechatChats(): Promise<WechatChatList | null>;
+  /** Batch file picker used by the export-file import flow. */
+  listImportFiles(): Promise<WechatChatList | null>;
   refreshExports(): Promise<{ added: number; workspace: Workspace }>;
   setWechatSyncEnabled(enabled: boolean): Promise<Workspace>;
   onWorkspaceChanged(callback: (payload: WorkspaceChangedPayload) => void): void;

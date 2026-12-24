@@ -81,12 +81,25 @@ function configDataRoots(): string[] {
   return roots;
 }
 
+/** macOS WeChat 4.x stores the per-account databases inside its sandbox container. */
+export function macWechatDataRoots(home: string): string[] {
+  return [
+    path.join(home, 'Library', 'Containers', 'com.tencent.xinWeChat', 'Data', 'Documents', 'xwechat_files'),
+    path.join(home, 'Documents', 'xwechat_files'),
+    path.join(home, 'xwechat_files'),
+  ];
+}
+
 function candidateDataRoots(): string[] {
   const roots = new Set<string>();
   const addRoot = (root: string) => {
     const base = path.basename(root).toLowerCase();
     roots.add(base === 'xwechat_files' ? root : path.join(root, 'xwechat_files'));
   };
+  if (process.platform === 'darwin') {
+    for (const root of macWechatDataRoots(os.homedir())) addRoot(root);
+    return [...roots];
+  }
   for (const root of configDataRoots()) addRoot(root);
   const home = process.env.USERPROFILE || os.homedir();
   roots.add(path.join(home, 'Documents', 'xwechat_files'));
@@ -203,18 +216,32 @@ export function clearWechatKeyCache(): void {
   wechatKeyCache.clear();
 }
 
+export function wechatKeyToolName(platform: NodeJS.Platform = process.platform): string {
+  return platform === 'darwin' ? 'wcdb_key_tool_macos.py' : 'wcdb_key_tool_windows.py';
+}
+
 /** Extract the per-account WCDB keys once and keep them only in main-process memory. */
 async function getWechatKeys(dbDir: string, opts: WechatImportOptions, force = false): Promise<Record<string, KeyEntry>> {
   const key = path.resolve(dbDir);
+  const explicitKeyFile = opts.keysPath || process.env.SHIYU_WECHAT_KEYS_FILE;
+  if (explicitKeyFile) {
+    const explicit = JSON.parse(fs.readFileSync(explicitKeyFile, 'utf8')) as Record<string, KeyEntry>;
+    wechatKeyCache.set(key, { keys: explicit, at: Date.now() });
+    return explicit;
+  }
   const cached = wechatKeyCache.get(key);
   if (!force && cached && Date.now() - cached.at < 30 * 60_000) return cached.keys;
   const tmp = fs.mkdtempSync(path.join(opts.tmpRoot || os.tmpdir(), 'shiyu-wechat-keys-'));
   try {
     const toolDir = resolveToolDir(opts.toolDir);
     const keysPath = path.join(tmp, 'all_keys.json');
-    await runPython(path.join(toolDir, 'wcdb_key_tool_windows.py'), [
-      'extract', '--db-dir', dbDir, '--output', keysPath,
-    ], opts.python);
+    const helperName = wechatKeyToolName();
+    const helperArgs = ['extract', '--db-dir', dbDir, '--output', keysPath];
+    // On macOS the initial LLDB capture needs an interactive WeChat re-login and can wait
+    // 180 seconds. Automatic reads must never hang: use the cached passphrase (or the
+    // legacy raw-key scan) here; the one-time setup guide performs the interactive capture.
+    if (helperName === 'wcdb_key_tool_macos.py') helperArgs.push('--legacy-only');
+    await runPython(path.join(toolDir, helperName), helperArgs, opts.python, helperName === 'wcdb_key_tool_macos.py' ? 240_000 : 90_000);
     if (!fs.existsSync(keysPath)) throw new Error('没有读取到微信数据库密钥。');
     const keys = JSON.parse(fs.readFileSync(keysPath, 'utf8')) as Record<string, KeyEntry>;
     wechatKeyCache.set(key, { keys, at: Date.now() });
@@ -224,7 +251,8 @@ async function getWechatKeys(dbDir: string, opts: WechatImportOptions, force = f
   }
 }
 
-function resolveToolDir(explicit?: string): string {
+export function resolveToolDir(explicit?: string): string {
+  const helperName = wechatKeyToolName();
   const candidates = [
     explicit,
     process.env.SHIYU_WECHAT_TOOL_DIR,
@@ -233,9 +261,9 @@ function resolveToolDir(explicit?: string): string {
     path.resolve(process.cwd(), 'tools', 'wechat-local'),
   ].filter(Boolean) as string[];
   for (const dir of candidates) {
-    if (fs.existsSync(path.join(dir, 'wcdb_key_tool_windows.py'))) return dir;
+    if (fs.existsSync(path.join(dir, helperName))) return dir;
   }
-  throw new Error('缺少本机微信读取组件，请重新安装或保留项目中的 tools/wechat-local 文件夹。');
+  throw new Error(`缺少本机微信读取组件 ${helperName}，请重新安装或保留项目中的 tools/wechat-local 文件夹。`);
 }
 
 function pythonCandidates(explicit?: string): { command: string; prefix: string[] }[] {
@@ -245,6 +273,12 @@ function pythonCandidates(explicit?: string): { command: string; prefix: string[
   list.push({ command: 'python', prefix: ['-X', 'utf8'] });
   list.push({ command: 'py', prefix: ['-3', '-X', 'utf8'] });
   list.push({ command: 'python3', prefix: ['-X', 'utf8'] });
+  // Electron launched from Finder does not get Homebrew's PATH on macOS.
+  if (process.platform === 'darwin') {
+    for (const command of ['/opt/homebrew/bin/python3', '/usr/local/bin/python3', '/usr/bin/python3']) {
+      list.push({ command, prefix: ['-X', 'utf8'] });
+    }
+  }
   return list;
 }
 
@@ -264,7 +298,10 @@ async function runPython(script: string, args: string[], explicitPython?: string
       if (error?.code === 'ENOENT') continue;
       if (typeof error?.stdout === 'string' || typeof error?.stderr === 'string') {
         const detail = `${error.stdout || ''}\n${error.stderr || ''}`.trim().split(/\r?\n/).filter(Boolean).slice(-3).join(' ').slice(0, 360);
-        throw new Error(`本机微信读取失败。请确认微信已经登录并保持运行后重试。${detail ? `（${detail}）` : ''}`);
+        const macHint = process.platform === 'darwin'
+          ? 'macOS 首次使用请先运行 tools/wechat-local/setup-macos-wechat.command（说明见 docs/SHIYU-1.3.md）完成一次「微信密钥初始化」，之后会自动读取；并确认已授予拾语完全磁盘访问权限。'
+          : '请确认微信已经登录并保持运行后重试。';
+        throw new Error(`本机微信读取失败。${macHint}${detail ? `（${detail}）` : ''}`);
       }
       throw new Error(`本机微信读取失败：${error?.message || '未知原因'}`);
     }
@@ -805,6 +842,7 @@ export async function listWechatChats(opts: WechatImportOptions = {}): Promise<W
 
 export interface WechatUpdateOptions {
   dbDir: string;
+  keysPath?: string;
   accountName: string;
   chatUsernames: string[];
   cursorMs: number;
@@ -837,7 +875,7 @@ export async function fetchWechatUpdates(opts: WechatUpdateOptions): Promise<Wec
   }
   const tmp = fs.mkdtempSync(path.join(opts.tmpRoot || os.tmpdir(), 'shiyu-wechat-sync-'));
   try {
-    const keys = await getWechatKeys(opts.dbDir, { dbDir: opts.dbDir, python: opts.python, toolDir: opts.toolDir, tmpRoot: opts.tmpRoot });
+    const keys = await getWechatKeys(opts.dbDir, { dbDir: opts.dbDir, keysPath: opts.keysPath, python: opts.python, toolDir: opts.toolDir, tmpRoot: opts.tmpRoot });
     const outDir = path.join(tmp, 'decrypted');
     const rels = [
       path.join('message', 'message_fts.db'),

@@ -65,6 +65,13 @@ import {
 } from './importer';
 import { Worker } from 'node:worker_threads';
 import { chatKey, fileSignature, filterExport, verifySelection, type ExportSelection } from './exportFiles';
+import {
+  clearWechatKeyCache,
+  fetchWechatUpdates,
+  listWechatChats,
+  mergeWechatUpdatesIntoWorkspace,
+  prepareWechatLocalImport,
+} from './wechatLocal';
 import { formatFullDateTime } from '../shared/periods';
 import { changePortrait } from './personPortrait';
 import type { PortraitAction } from '../shared/people';
@@ -86,11 +93,32 @@ const isDev = !app.isPackaged && !!process.env.VITE_DEV_SERVER_URL;
 let mainWindow: BrowserWindow | null = null;
 let store: AppStore;
 let rendererRecoveryAt = 0;
-type PreviewSession = { parsed: ParsedImport; selection: ExportSelection; createdAt: number };
+// Electron's transparent frameless Windows window resizes to the work area on maximize
+// but does not set the native maximized flag (and cannot undo it). Track that state here.
+let roundedMaximized = false;
+let roundedRestoreBounds: { x: number; y: number; width: number; height: number } | null = null;
+type LocalWechatPending = {
+  dbDir: string;
+  accountName: string;
+  chatUsernames: string[];
+  signatures: Record<string, string>;
+};
+type PreviewSession = {
+  parsed: ParsedImport;
+  /** Only file/batch imports have a file selection to re-verify before commit. */
+  selection?: ExportSelection;
+  createdAt: number;
+  wechat?: LocalWechatPending;
+};
 const pendingImports = new Map<string, PreviewSession>();
-let batchSession: (PreviewSession & { id: string }) | undefined;
+let batchSession: (PreviewSession & { selection: ExportSelection; id: string }) | undefined;
 let watcher: { selection: ExportSelection; selfSenderId: string } | undefined;
 let sessionEpoch = 0;
+let wechatImportRunning = false;
+
+function isLocalWechatSync(sync: Workspace['wechatSync'] | undefined): boolean {
+  return !!sync && sync.source !== 'export-file' && sync.dbDir !== 'session';
+}
 
 function expirePreview(token: string) {
   setTimeout(() => {
@@ -557,11 +585,58 @@ function registerIpc(): void {
     if (err) throw new Error(`无法打开附件：${err}`);
   });
 
-  registerHandler('import:pick', async (source?: 'file' | 'wechat', options?: WechatImportRequest) => {
+  registerHandler('import:pick', async (source?: 'file' | 'wechat' | 'batch', options?: WechatImportRequest) => {
     const epoch = sessionEpoch;
+    if (source === 'wechat') {
+      if (wechatImportRunning) throw new Error('正在读取本机微信数据库，请稍等片刻。');
+      wechatImportRunning = true;
+      try {
+        const days = Math.max(1, Math.min(3650, Number(process.env.SHIYU_WECHAT_DAYS) || 30));
+        let startMs: number | undefined;
+        let endMs: number | undefined;
+        let chatUsernames: string[] | undefined;
+        if (options && typeof options === 'object') {
+          if (options.startMs !== undefined) {
+            if (!Number.isFinite(options.startMs) || options.startMs < 0) throw new Error('开始时间不正确，请重新选择。');
+            startMs = options.startMs;
+          }
+          if (options.endMs !== undefined) {
+            if (!Number.isFinite(options.endMs) || options.endMs < 0) throw new Error('结束时间不正确，请重新选择。');
+            endMs = options.endMs;
+          }
+          if (startMs !== undefined && endMs !== undefined && startMs > endMs) throw new Error('开始时间不能晚于结束时间。');
+          if (options.chatUsernames !== undefined) {
+            if (!Array.isArray(options.chatUsernames) || options.chatUsernames.some((name) => typeof name !== 'string')) throw new Error('聊天选择不正确，请重新选择。');
+            if (options.chatUsernames.length === 0) throw new Error('请至少选择一个聊天。');
+            chatUsernames = [...new Set(options.chatUsernames)];
+          }
+        }
+        const prepared = await prepareWechatLocalImport(store.getWorkspace(), { days, startMs, endMs, chatUsernames });
+        if (epoch !== sessionEpoch) throw new Error('工作区已切换，请重新选择。');
+        const token = randomUUID();
+        pendingImports.clear();
+        pendingImports.set(token, {
+          parsed: prepared.parsed,
+          createdAt: Date.now(),
+          wechat: {
+            dbDir: prepared.dbDir,
+            accountName: prepared.accountName,
+            chatUsernames: prepared.parsed.chats.map((chat) => chat.sourceUsername).filter((name): name is string => !!name),
+            signatures: prepared.signatures,
+          },
+        });
+        expirePreview(token);
+        const preview = previewFromParsed(prepared.parsed, store.getWorkspace(), token);
+        preview.sourceKind = 'wechat-local';
+        preview.watchable = false;
+        return { canceled: false, preview };
+      } finally {
+        wechatImportRunning = false;
+      }
+    }
     let selection: ExportSelection;
     let parsed: ParsedImport;
-    if (source === 'wechat') {
+    if (source === 'batch') {
       const session = batchSession;
       if (!session || !options || session.id !== options.selectionId) throw new Error('批量选择已过期，请重新选择文件。');
       selection = { ...session.selection, options };
@@ -593,16 +668,17 @@ function registerIpc(): void {
     }
     if (!req.selfSenderId) throw new Error('请选择“哪一位是你”，以便正确区分本人发言。');
     const senderExists = pending.parsed.chats.some((chat) => chat.messages.some((m) => m.senderId === req.selfSenderId));
-    verifySelection(pending.selection);
+    if (pending.selection) verifySelection(pending.selection);
+    const knownWechatSelf = pending.parsed.sourceKind === 'wechat-local' && pending.parsed.suggestedSelfId === req.selfSenderId;
     const ws = store.getWorkspace();
     const disposableDemo = ws.demo && !ws.tasks.some(t => t.origin === 'manual');
     if (req.replaceDemo && !disposableDemo && (ws.messages.length || ws.tasks.length || ws.reports.length || ws.questions.length) && req.confirmReplace !== true) {
       throw new Error('替换会清除原记录、报告和待办，请先确认。');
     }
-    if (!senderExists && req.selfSenderId !== '__none__' && req.selfSenderId !== '__marked__') {
+    if (!senderExists && !knownWechatSelf && req.selfSenderId !== '__none__' && req.selfSenderId !== '__marked__') {
       throw new Error('本人身份不在文件中，请重新选择。');
     }
-    if (req.watchFile && (pending.parsed.isShiyuArchive || pending.selection.options?.endMs !== undefined)) {
+    if (req.watchFile && (!pending.selection || pending.parsed.isShiyuArchive || pending.selection.options?.endMs !== undefined)) {
       throw new Error('只能跟踪未设置结束时间的普通导出文件。');
     }
     const now = Date.now();
@@ -622,16 +698,32 @@ function registerIpc(): void {
     let result: ReturnType<typeof commitParsedImport> | undefined;
     try {
       const draft = structuredClone(store.getWorkspace());
+      const previousSync = draft.wechatSync;
       result = commitParsedImport(draft, stagingMediaDir, pending.parsed, {
         selfSenderId: req.selfSenderId,
         replaceDemo: req.replaceDemo,
         category: req.category,
         now,
       });
-      if (req.watchFile) {
+      if (pending.wechat) {
+        const selected = pending.wechat.chatUsernames;
+        const reuse = !req.replaceDemo && !!previousSync?.enabled && isLocalWechatSync(previousSync) && previousSync.dbDir === pending.wechat.dbDir;
         result.workspace.wechatSync = {
+          source: 'wechat-local',
+          enabled: true,
+          dbDir: pending.wechat.dbDir,
+          accountName: pending.wechat.accountName,
+          chatUsernames: [...new Set([...(reuse ? previousSync!.chatUsernames : []), ...selected])],
+          cursorMs: reuse ? previousSync!.cursorMs : now - 120_000,
+          lastSyncAt: now,
+          signatures: pending.wechat.signatures,
+        };
+      } else if (req.watchFile && pending.selection) {
+        const selection = pending.selection;
+        result.workspace.wechatSync = {
+          source: 'export-file',
           enabled: true, dbDir: 'session', accountName: pending.parsed.fileName,
-          chatUsernames: pending.parsed.chats.map(chatKey), cursorMs: pending.selection.options?.startMs || 0, lastSyncAt: now,
+          chatUsernames: pending.parsed.chats.map(chatKey), cursorMs: selection.options?.startMs || 0, lastSyncAt: now,
         };
       }
       copiedTargets = copyImportMediaToLive(stagingMediaDir, store.mediaDir);
@@ -640,10 +732,15 @@ function registerIpc(): void {
         try { cleanupUnreferencedMedia(store.getWorkspace(), store.mediaDir); } catch { /* old files can be cleaned later */ }
       }
       if (req.replaceDemo) forgetSelections();
-      if (req.watchFile) watcher = {
-        selection: { ...pending.selection, options: { ...pending.selection.options, chatUsernames: pending.parsed.chats.map(chatKey) } },
-        selfSenderId: req.selfSenderId,
-      };
+      if (pending.wechat) watcher = undefined;
+      if (req.watchFile && pending.selection) {
+        const selection = pending.selection;
+        watcher = {
+          selection: { ...selection, options: { ...selection.options, chatUsernames: pending.parsed.chats.map(chatKey) } },
+          selfSenderId: req.selfSenderId,
+        };
+      }
+      restartWechatAutoSync();
     } catch (error) {
       for (const target of copiedTargets) { try { fs.rmSync(target, { force: true }); } catch { /* best effort */ } }
       throw error;
@@ -705,16 +802,23 @@ function registerIpc(): void {
   registerWorkspaceHandler('workspace:reset-demo', () => {
     const ws = store.resetDemo();
     forgetSelections();
+    restartWechatAutoSync();
     return ws;
   });
 
   registerWorkspaceHandler('workspace:clear', () => {
     const ws = store.clearAll();
     forgetSelections();
+    restartWechatAutoSync();
     return ws;
   });
 
   registerHandler('wechat:list-chats', async () => {
+    if (wechatImportRunning) throw new Error('正在读取微信数据库，请稍等片刻。');
+    return listWechatChats();
+  });
+
+  registerHandler('import:list-files', async () => {
     const epoch = sessionEpoch;
     batchSession = undefined;
     const selection = await chooseExports(true);
@@ -735,15 +839,26 @@ function registerIpc(): void {
 
   registerWorkspaceHandler('wechat:set-sync', (enabled: boolean) => {
     const ws = structuredClone(store.getWorkspace());
-    if (!watcher || !ws.wechatSync) throw new Error('请重新选择导出文件并勾选跟踪。');
-    ws.wechatSync.enabled = !!enabled;
-    delete ws.wechatSync.lastError;
-    return store.replaceWorkspace(ws);
+    const sync = ws.wechatSync;
+    if (!sync) throw new Error('还没有可自动同步的来源。');
+    const local = isLocalWechatSync(sync);
+    if (!local && !watcher) throw new Error('请重新选择导出文件并勾选跟踪。');
+    sync.enabled = !!enabled;
+    delete sync.lastError;
+    const saved = store.replaceWorkspace(ws);
+    if (local) restartWechatAutoSync();
+    return saved;
   });
 
-  registerWorkspaceHandler('exports:refresh', async () => {
+  registerHandler('exports:refresh', async () => {
+    const state = store.getWorkspace().wechatSync;
+    if (!state) throw new Error('请先导入本机微信或选择要跟踪的导出文件。');
+    if (isLocalWechatSync(state)) {
+      const added = await enqueueWorkspaceTask(() => refreshWechatLocal(true));
+      return { added, workspace: store.getWorkspace() };
+    }
     if (!watcher) throw new Error('请先选择文件并勾选跟踪。');
-    const added = await refreshExports(true);
+    const added = await enqueueWorkspaceTask(() => refreshExports(true));
     return { added, workspace: store.getWorkspace() };
   });
 
@@ -756,11 +871,12 @@ function registerIpc(): void {
       filters: [{ name: '拾语工作区备份', extensions: ['json'] }],
     });
     if (res.canceled || !res.filePath) return { canceled: true };
+    const current = store.getWorkspace();
     const backup: WorkspaceBackup = {
       kind: 'shiyu-workspace-backup',
       version: 1,
       exportedAt: Date.now(),
-      workspace: { ...store.getWorkspace(), wechatSync: undefined },
+      workspace: isLocalWechatSync(current.wechatSync) ? current : { ...current, wechatSync: undefined },
     };
     fs.writeFileSync(res.filePath, JSON.stringify(backup), 'utf8');
     return { canceled: false, path: res.filePath };
@@ -783,9 +899,10 @@ function registerIpc(): void {
       throw new Error('这不是拾语工作区备份文件。若要导入聊天记录，请到「导出与导入」选择导入。');
     }
     try {
-      delete backup.workspace.wechatSync;
+      if (!isLocalWechatSync(backup.workspace.wechatSync)) delete backup.workspace.wechatSync;
       const ws = store.replaceWorkspace(backup.workspace);
       forgetSelections();
+      restartWechatAutoSync();
       return { canceled: false, workspace: ws };
     } catch {
       throw new Error('这个备份文件里的聊天数据不完整，无法恢复。当前数据没有改变，请换一个备份文件。');
@@ -806,11 +923,29 @@ function registerIpc(): void {
   });
 
   registerHandler('window:toggle-maximize', () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    if (mainWindow.isFullScreen()) mainWindow.setFullScreen(false);
-    else if (mainWindow.isMaximized()) mainWindow.unmaximize();
-    else mainWindow.maximize();
+    const win = mainWindow;
+    if (!win || win.isDestroyed()) return;
+    if (win.isMinimized()) win.restore();
+    if (win.isFullScreen()) {
+      win.setFullScreen(false);
+    } else if (process.platform === 'win32') {
+      // Keep the rounded transparent shell on Windows 10/11. This window style does not
+      // report isMaximized() reliably, so maximize/restore is driven by our own bounds.
+      if (roundedMaximized) {
+        roundedMaximized = false;
+        if (roundedRestoreBounds) win.setBounds(roundedRestoreBounds);
+        roundedRestoreBounds = null;
+      } else {
+        roundedRestoreBounds = win.getBounds();
+        roundedMaximized = true;
+        win.setBounds(screen.getDisplayMatching(roundedRestoreBounds).workArea);
+      }
+      sendWindowState();
+    } else if (win.isMaximized()) {
+      win.unmaximize();
+    } else {
+      win.maximize();
+    }
   });
 
   registerHandler('window:close', () => {
@@ -823,9 +958,14 @@ function registerIpc(): void {
 function readWindowState() {
   const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
   return {
-    maximized: !!win?.isMaximized(), fullscreen: !!win?.isFullScreen(),
+    maximized: roundedMaximized || !!win?.isMaximized(), fullscreen: !!win?.isFullScreen(),
     minimized: !!win?.isMinimized(), visible: !!win?.isVisible(), tray: !!tray,
   };
+}
+
+function sendWindowState(): void {
+  if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) return;
+  mainWindow.webContents.send('window:state-changed', readWindowState());
 }
 
 // Only the current session holds user-chosen paths. A backup can never authorize reads.
@@ -875,6 +1015,124 @@ function checkExports() {
       notifyWorkspaceChanged(0);
     }
   }).catch(() => console.warn('文件更新未保存')).finally(() => { checkPending = false; });
+}
+
+/* ---------- Local WeChat incremental auto-sync ---------- */
+
+const WECHAT_SYNC_INTERVAL_MS = 5000;
+const WECHAT_SYNC_ERROR_DELAY_MS = 15000;
+let wechatSyncTimer: NodeJS.Timeout | null = null;
+let wechatSyncRunning = false;
+let wechatSyncEpoch = 0;
+
+function stopWechatAutoSync(): void {
+  wechatSyncEpoch += 1;
+  if (wechatSyncTimer) {
+    clearTimeout(wechatSyncTimer);
+    wechatSyncTimer = null;
+  }
+}
+
+function scheduleWechatAutoSync(delay: number, epoch: number): void {
+  if (epoch !== wechatSyncEpoch) return;
+  if (wechatSyncTimer) clearTimeout(wechatSyncTimer);
+  wechatSyncTimer = setTimeout(() => {
+    wechatSyncTimer = null;
+    void runWechatAutoSyncTick(epoch);
+  }, delay);
+  wechatSyncTimer.unref?.();
+}
+
+/** Start (or restart) local WeChat polling from the persisted sync state. */
+function restartWechatAutoSync(): void {
+  stopWechatAutoSync();
+  const ws = store.getWorkspace();
+  const sync = ws.wechatSync;
+  if (!sync?.enabled || !isLocalWechatSync(sync) || sync.chatUsernames.length === 0) return;
+  if (!ws.chats.some((chat) => chat.sourceUsername)) return;
+  scheduleWechatAutoSync(3500, wechatSyncEpoch);
+}
+
+/** Caller must hold the workspace task queue except when called from the sync tick wrapper. */
+async function refreshWechatLocal(manual = false): Promise<number> {
+  const initial = store.getWorkspace();
+  const sync = initial.wechatSync;
+  if (!sync || !isLocalWechatSync(sync) || (!sync.enabled && !manual) || sync.chatUsernames.length === 0) return 0;
+  let result;
+  try {
+    result = await fetchWechatUpdates({
+      dbDir: sync.dbDir,
+      accountName: sync.accountName,
+      chatUsernames: sync.chatUsernames,
+      cursorMs: sync.cursorMs,
+      signatures: sync.signatures,
+    });
+  } catch (error) {
+    // A failed read (WeChat restart/moved data/key rotation) forces fresh key extraction next time.
+    clearWechatKeyCache();
+    throw error;
+  }
+  const latest = store.getWorkspace();
+  const live = latest.wechatSync;
+  if (!live || !isLocalWechatSync(live) || live.dbDir !== sync.dbDir) return 0;
+  if (!live.enabled && !manual) return 0;
+  live.signatures = result.signatures;
+  live.cursorMs = Math.max(live.cursorMs, result.cursorMs);
+  const parsed = result.parsed;
+  let added = 0;
+  if (parsed && result.messageCount > 0) {
+    added = mergeWechatUpdatesIntoWorkspace(latest, parsed.chats).added;
+  }
+  if (parsed) {
+    if (added > 0) {
+      live.lastSyncAt = Date.now();
+      delete live.lastError;
+      store.save();
+      notifyWorkspaceChanged(added);
+    } else if (live.lastError) {
+      delete live.lastError;
+      store.save();
+      notifyWorkspaceChanged(0);
+    } else {
+      // Persist the new signatures/cursor only when a changed shard was processed,
+      // not on every idle poll. This avoids rewriting workspace.json every 5 seconds.
+      store.save();
+    }
+  }
+  return added;
+}
+
+async function runWechatAutoSyncTick(epoch: number): Promise<void> {
+  if (epoch !== wechatSyncEpoch) return;
+  if (wechatSyncRunning) {
+    scheduleWechatAutoSync(2000, epoch);
+    return;
+  }
+  const initial = store.getWorkspace().wechatSync;
+  if (!initial?.enabled || !isLocalWechatSync(initial) || initial.chatUsernames.length === 0) return;
+  wechatSyncRunning = true;
+  let delay = WECHAT_SYNC_INTERVAL_MS;
+  try {
+    await enqueueWorkspaceTask(async () => {
+      if (epoch !== wechatSyncEpoch) return;
+      await refreshWechatLocal(false);
+    });
+  } catch (error) {
+    delay = WECHAT_SYNC_ERROR_DELAY_MS;
+    await enqueueWorkspaceTask(async () => {
+      const ws = store.getWorkspace();
+      const sync = ws.wechatSync;
+      if (!sync?.enabled || !isLocalWechatSync(sync) || epoch !== wechatSyncEpoch) return;
+      const message = errorMessage(error).slice(0, 400);
+      if (sync.lastError === message) return;
+      sync.lastError = message;
+      store.save();
+      notifyWorkspaceChanged(0);
+    }).catch(() => { /* best effort */ });
+  } finally {
+    wechatSyncRunning = false;
+    if (epoch === wechatSyncEpoch) scheduleWechatAutoSync(delay, epoch);
+  }
 }
 
 /* ---------- System tray ---------- */
@@ -931,8 +1189,14 @@ function createTray(): void {
 }
 
 function createWindow(): void {
+  // A fresh window starts in the normal (non-maximized) state.
+  roundedMaximized = false;
+  roundedRestoreBounds = null;
   // Transparent frameless windows do not reliably support native zoom and resizing.
   const { width, height } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workAreaSize;
+  // Windows gets the original floating rounded shell (rounded CSS frame inside a transparent
+  // frameless window). macOS keeps its native window shape and the validated 1.2 sizing.
+  const roundedShell = process.platform === 'win32';
   const win = new BrowserWindow({
     width: Math.min(1480, Math.floor(width * 0.94)),
     height: Math.min(940, Math.floor(height * 0.94)),
@@ -940,10 +1204,11 @@ function createWindow(): void {
     minHeight: Math.min(640, Math.floor(height * 0.94)),
     show: false,
     frame: false,
+    transparent: roundedShell,
     resizable: true,
     minimizable: true,
     maximizable: true,
-    backgroundColor: '#eef2f7',
+    backgroundColor: roundedShell ? '#00000000' : '#eef2f7',
     hasShadow: true,
     roundedCorners: true,
     title: '拾语 · 聊天工作台',
@@ -1079,12 +1344,13 @@ app.whenReady().then(() => {
     },
   });
   store.init();
-  delete store.getWorkspace().wechatSync;
+  if (!isLocalWechatSync(store.getWorkspace().wechatSync)) delete store.getWorkspace().wechatSync;
   setupProtocol();
   registerIpc();
   createWindow();
   createTray();
   exportTimer = setInterval(checkExports, 10_000);
+  restartWechatAutoSync();
 
   app.on('activate', () => {
     showMainWindow();
@@ -1105,6 +1371,7 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   isQuitting = true;
   if (exportTimer) clearInterval(exportTimer);
+  stopWechatAutoSync();
   forgetSelections();
   if (tray) {
     try { tray.destroy(); } catch { /* ignore */ }

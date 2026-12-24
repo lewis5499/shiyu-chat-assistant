@@ -56,30 +56,57 @@ async function waitNative(condition, label) {
   }
   throw Error('Window state did not arrive: ' + label);
 }
+async function waitAppState(condition, label) {
+  for (let n = 0; n < 90; n++) {
+    const state = await page.evaluate(() => window.shiyu.getWindowState());
+    if (condition(state)) return state;
+    await new Promise(resolve => setTimeout(resolve,100));
+  }
+  throw Error('Window UI state did not arrive: ' + label);
+}
 async function windowChecks() {
   const start = await waitNative(s => s.visible && !s.min, 'first show');
+  if (process.platform === 'win32') {
+    const shell = await page.evaluate(() => {
+      const el = document.querySelector('.app-frame');
+      const style = getComputedStyle(el);
+      return { radius: style.borderRadius, marginLeft: style.marginLeft, marginTop: style.marginTop };
+    });
+    assert.deepEqual(shell, { radius: '22px', marginLeft: '10px', marginTop: '10px' });
+  }
   await btn('最大化').click();
-  await waitNative(s => s.max, 'maximize');
+  await waitAppState(s => s.maximized, 'maximize');
   await btn('还原窗口').waitFor();
+  if (process.platform === 'win32') {
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.app-frame')).borderRadius === '0px');
+  }
   await btn('最小化').click();
   await waitNative(s => s.min, 'minimize');
   await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].restore());
-  await waitNative(s => s.max && s.visible && !s.min, 'restore from minimized');
+  await waitAppState(s => s.maximized && s.visible === true && !s.minimized, 'restore from minimized');
   await btn('还原窗口').click();
-  const restored = await waitNative(s => !s.max && !s.min && s.visible, 'unmaximize');
+  await waitAppState(s => !s.maximized && !s.minimized && s.visible, 'unmaximize');
   if (process.platform === 'win32') {
-    assert.deepEqual(restored.bounds,start.bounds);
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.app-frame')).borderRadius === '22px');
+  }
+  const restored = await waitNative(s => !s.min && s.visible, 'native restored');
+  if (process.platform === 'win32') {
+    // Transparent frameless windows add a small invisible border on setBounds; allow 4px.
+    const near = (a, b) => Math.abs(a - b) <= 4;
+    assert.ok(near(restored.bounds.x, start.bounds.x) && near(restored.bounds.y, start.bounds.y)
+      && near(restored.bounds.width, start.bounds.width) && near(restored.bounds.height, start.bounds.height),
+      `restored bounds ${JSON.stringify(restored.bounds)} differ from ${JSON.stringify(start.bounds)}`);
     await page.locator('.titlebar').dblclick();
-    await waitNative(s => s.max, 'double click title');
+    await waitAppState(s => s.maximized, 'double click title');
     await page.locator('.titlebar').dblclick();
-    await waitNative(s => !s.max && s.visible, 'double click restore');
+    await waitAppState(s => !s.maximized && s.visible, 'double click restore');
   }
   await btn('最大化').waitFor();
   await btn('最小化').click();
   await waitNative(s => s.min, 'minimize normal');
   await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].restore());
-  await waitNative(s => s.visible && !s.min && !s.max, 'restore normal');
-  console.log('OK native maximize, minimize, restore, and title controls');
+  await waitAppState(s => s.visible && !s.minimized && !s.maximized, 'restore normal');
+  console.log('OK maximize, minimize, restore, and title controls');
 }
 async function portraits() {
   await btn('查看对方画像').waitFor();

@@ -9,7 +9,7 @@ on:
         default: false
   push:
     branches: [main]
-    paths: ['src/**', 'scripts/**', 'package*.json', 'electron-builder.yml', 'build/**', '.github/workflows/build-macos.yml']
+    paths: ['src/**', 'scripts/**', 'tests/**', 'tools/**', 'package*.json', 'electron-builder.yml', 'build/**', '.github/workflows/build-macos.yml']
     tags: ['v*']
 
 permissions:
@@ -60,3 +60,10 @@ jobs:
           app=(release/mac-universal/*.app)
           exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
           node scripts/qa-release.cjs "$app/Contents/MacOS/$exe"
+      - name: Validate bundled macOS WeChat reader
+        run: |
+          python3 -m py_compile tools/wechat-local/wcdb_key_tool_macos.py tools/wechat-local/wcdb_legacy_scan.py
+          bash -n tools/wechat-local/setup-macos-wechat.command
+          app=(release/mac-universal/*.app)
+          exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+          node scripts/qa-wechat-local.cjs "$app/Contents/MacOS/$exe"

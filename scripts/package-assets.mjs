@@ -16,11 +16,11 @@ if (!fs.existsSync(path.join(unpacked, 'ShiYu.exe'))) {
 
 for (const target of [release, unpacked]) {
   fs.copyFileSync(path.join(root, launcher), path.join(target, launcher));
-  const guide = fs.readFileSync(path.join(root, 'docs', 'README-1.2.md'), 'utf8')
-    .replace('](SHIYU-1.2.md)', '](docs/SHIYU-1.2.md)').replace('](../LICENSE)', '](LICENSE)');
+  const guide = fs.readFileSync(path.join(root, 'docs', 'README-1.3.md'), 'utf8')
+    .replace('](SHIYU-1.3.md)', '](docs/SHIYU-1.3.md)').replace('](../LICENSE)', '](LICENSE)');
   fs.writeFileSync(path.join(target, 'README.md'), guide, 'utf8');
   fs.mkdirSync(path.join(target, 'docs'), { recursive: true });
-  fs.copyFileSync(path.join(root, 'docs', 'SHIYU-1.2.md'), path.join(target, 'docs', 'SHIYU-1.2.md'));
+  fs.copyFileSync(path.join(root, 'docs', 'SHIYU-1.3.md'), path.join(target, 'docs', 'SHIYU-1.3.md'));
   fs.copyFileSync(path.join(root, 'LICENSE'), path.join(target, 'LICENSE'));
 }
 
@@ -50,7 +50,7 @@ function addReleaseFiles(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     const rel = path.relative(unpacked, full).replaceAll('\\', '/');
-    if (/^(data|profile|\.test-data|wechat-local|resources\/wechat-local)(\/|$)/i.test(rel)) continue;
+    if (/^(data|profile|\.test-data)(\/|$)/i.test(rel)) continue;
     if (/(^|\/)(workspace(?:\.backup)?\.json|settings\.json|\.env|.*\.log)$/i.test(rel)) continue;
     if (entry.isDirectory()) addReleaseFiles(full);
     else if (entry.isFile()) zip.addFile(rel, fs.readFileSync(full));

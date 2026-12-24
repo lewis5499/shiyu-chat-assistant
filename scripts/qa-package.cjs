@@ -15,8 +15,10 @@ const tmp = fs.mkdtempSync(path.join(dir,'ipc-'));
 const bundle = path.join(release,'resources','app.asar');
 const names = listPackage(bundle).map(s => s.replaceAll('\\','/'));
 assert.ok(names.includes('/dist-electron/importWorker.cjs'));
-assert.equal(names.some(s => /settings\.json|workspace\.json|wechat-local|\.env|\.test-data|\/tests\//.test(s)),false);
-assert.equal(fs.existsSync(path.join(release,'resources','wechat-local')), false);
+assert.equal(names.some(s => /settings\.json|workspace\.json|\.env|\.test-data|\/tests\//.test(s)),false);
+for (const file of ['wcdb_key_tool_windows.py','wcdb_key_tool_macos.py','wcdb_legacy_scan.py','LICENSE']) {
+  assert.ok(fs.existsSync(path.join(release,'resources','wechat-local',file)), 'missing bundled local WeChat helper: '+file);
+}
 assert.equal(JSON.parse(extractFile(bundle, 'package.json').toString()).version,pkg.version);
 const files = ['main','preload','importWorker'];
 for (const name of files) {
@@ -54,14 +56,19 @@ class TestWindow extends EventEmitter {
   visible = false;
   full = false;
   skip = false;
+  bounds = null;
   constructor(options) {
     super();
     assert.equal(options.maximizable, true);
     assert.equal(options.minimizable, true);
-    assert.equal(options.transparent, undefined);
+    assert.equal(options.transparent, process.platform === 'win32');
+    assert.equal(options.backgroundColor, process.platform === 'win32' ? '#00000000' : '#eef2f7');
     assert.ok(options.width <= 1440 && options.height <= 900);
+    this.bounds = { x: 40, y: 40, width: options.width, height: options.height };
     nativeWindow = this;
   }
+  getBounds() { return { ...this.bounds }; }
+  setBounds(next) { this.bounds = { ...next }; this.emit('resize'); }
   isDestroyed() { return false; }
   isFullScreen() { return this.full; }
   isMaximized() { return this.max; }
@@ -81,7 +88,7 @@ class TestWindow extends EventEmitter {
 contents.send = (name, payload) => rendererBus.emit(name,event,structuredClone(payload));
 let api;
 const electron = {
-  screen:{getCursorScreenPoint:()=>({x:0,y:0}), getDisplayNearestPoint:()=>({workAreaSize:{width:1440,height:900}})},
+  screen:{getCursorScreenPoint:()=>({x:0,y:0}), getDisplayNearestPoint:()=>({workAreaSize:{width:1440,height:900}}), getDisplayMatching:()=>({workArea:{x:0,y:0,width:1440,height:900}})},
   app, Menu:{setApplicationMenu:noop,buildFromTemplate:noop},
   protocol:{registerSchemesAsPrivileged:noop,handle:noop},safeStorage:{isEncryptionAvailable:()=>false},
   BrowserWindow:TestWindow,
@@ -133,10 +140,10 @@ async function run(){
   const write=()=>fs.writeFileSync(input, JSON.stringify({platform:'wechat',chats:[{id:'team',name:'海棠项目',messages:rows}]}));
   write();
   fs.writeFileSync(other,'时间\t发送者\t内容\n2026-03-10 09:00:05\t乙\t未选择的另一条会话');
-  const batch=await api.listWechatChats();
+  const batch=await api.listImportFiles();
   assert.equal(batch.chats.length,2);
   const sel=batch.chats.find(c=>c.name==='海棠项目');
-  const {preview}=await api.pickImportFile('wechat',{selectionId:batch.selectionId,chatUsernames:[sel.username],startMs:0});
+  const {preview}=await api.pickImportFile('batch',{selectionId:batch.selectionId,chatUsernames:[sel.username],startMs:0});
   assert.equal(preview.messageCount,155);
   const imported=await api.commitImport({token:preview.token,watchFile:true,replaceDemo:false,selfSenderId:preview.suggestedSelfId});
   assert.equal(imported.importedMessages,155);

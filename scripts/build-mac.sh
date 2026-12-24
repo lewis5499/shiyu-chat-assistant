@@ -38,7 +38,9 @@ for file in "$binary" "$framework"; do
 done
 codesign --verify --deep --strict --verbose=2 "$app"
 [[ -f "$app/Contents/Resources/app.asar.unpacked/dist-electron/importWorker.cjs" ]]
-[[ ! -e "$app/Contents/Resources/wechat-local" ]]
+for helper_file in wcdb_key_tool_macos.py wcdb_key_tool_windows.py wcdb_legacy_scan.py LICENSE; do
+  [[ -f "$app/Contents/Resources/wechat-local/$helper_file" ]]
+done
 test -s "$base.dmg"
 unzip -tq "$base.zip"
 if [[ "$mode" == developer-id ]]; then

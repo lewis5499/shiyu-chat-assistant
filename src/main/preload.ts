@@ -32,6 +32,7 @@ const api: ShiYuAPI = {
   pickImportFile: (source, options) => invoke('import:pick', source, options),
   refreshExports: () => invoke('exports:refresh'),
   listWechatChats: () => invoke('wechat:list-chats'),
+  listImportFiles: () => invoke('import:list-files'),
   setWechatSyncEnabled: (enabled) => invoke('wechat:set-sync', enabled),
   onWorkspaceChanged: (callback) => {
     if (workspaceChangedListener) ipcRenderer.removeListener('workspace:changed', workspaceChangedListener as any);

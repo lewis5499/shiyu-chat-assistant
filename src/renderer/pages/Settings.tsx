@@ -59,6 +59,7 @@ export default function Settings() {
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [syncBusy, setSyncBusy] = useState(false);
+  const localWechatSync = !!workspace.wechatSync && workspace.wechatSync.dbDir !== 'session';
 
   useEffect(() => {
     setBaseUrl(settings.baseUrl);
@@ -131,7 +132,7 @@ export default function Settings() {
     try {
       const next = await window.shiyu.setWechatSyncEnabled(!workspace.wechatSync.enabled);
       await refresh();
-      toast(next.wechatSync?.enabled ? '已开启导出文件自动更新。' : '已暂停导出文件自动更新。', 'success');
+      toast(next.wechatSync?.enabled ? (localWechatSync ? '已开启本机微信自动同步。' : '已开启导出文件自动更新。') : (localWechatSync ? '已暂停本机微信自动同步。' : '已暂停导出文件自动更新。'), 'success');
     } catch (error) {
       toast(`切换自动同步没有成功：${(error as Error).message}`, 'error');
     } finally {
@@ -425,19 +426,21 @@ export default function Settings() {
             {workspace.wechatSync && (
               <section className="card settings-card wechat-sync-card">
                 <div className="inspector-head">
-                  <h3>导出文件自动更新</h3>
+                  <h3>{localWechatSync ? '本机微信自动同步' : '导出文件自动更新'}</h3>
                   <span className={cx('sync-badge', workspace.wechatSync.enabled && 'is-on')}>
                     {workspace.wechatSync.enabled ? '同步中' : '已关闭'}
                   </span>
                 </div>
                 <p className="sync-desc">
-                  {workspace.wechatSync.accountName} · 跟踪 {workspace.wechatSync.chatUsernames.length} 个会话。只追加新消息，退出后需重新选择文件。
+                  {workspace.wechatSync.accountName} · 跟踪 {workspace.wechatSync.chatUsernames.length} 个会话。{localWechatSync
+                    ? '每 5 秒检查一次，只补已导入会话的新消息；收到的和发出的都会同步，重启后继续，退出后停止。'
+                    : '每 10 秒检查一次，只追加新消息；退出后需重新选择文件。'}
                 </p>
                 {workspace.wechatSync.lastError ? (
-                  <p className="sync-error"><AlertTriangle size={13} /> {workspace.wechatSync.lastError}</p>
+                  <p className="sync-error"><AlertTriangle size={15} /> {workspace.wechatSync.lastError}</p>
                 ) : (
                   <p className="sync-meta">
-                    启用时每 10 秒检查一次{workspace.wechatSync.lastSyncAt ? ` · 上次读取 ${new Date(workspace.wechatSync.lastSyncAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}` : ''}
+                    启用时每 {localWechatSync ? 5 : 10} 秒检查一次{workspace.wechatSync.lastSyncAt ? ` · 上次读取 ${new Date(workspace.wechatSync.lastSyncAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}` : ''}
                   </p>
                 )}
                 <button className="btn secondary wide small" disabled={syncBusy} onClick={async () => {
