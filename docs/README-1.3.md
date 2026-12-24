@@ -2,7 +2,7 @@
 
 拾语是一款整理微信、QQ 等聊天导出记录的桌面应用。它支持本地搜索、逐会话记忆、周期报告、原文引用、工作待办和归档。用户可按需连接 DeepSeek 兼容服务或 Ollama。
 
-**首次使用和升级前请先看 [使用与升级说明](SHIYU-1.3.md)。** 本版统一支持 Windows 与 macOS 的本机微信 4.x 读取和自动同步，也保留批量导入导出文件、搜索、待办、双方画像和归档。1.3.1 新增首页与总结页的「批量 AI 总结」、更深的自画像/关系分析（荣格与人本主义视角、未来情景规划），并优化大数据同步。macOS 首次读取前需按说明运行一次 `tools/wechat-local/setup-macos-wechat.command`。
+**下载：** [GitHub Release v1.3.1](https://github.com/lewis5499/shiyu-chat-assistant/releases/tag/v1.3.1)。**首次使用和升级前请先看 [使用与升级说明](SHIYU-1.3.md)。** 本版统一支持 Windows 与 macOS 的本机微信 4.x 读取和自动同步，也保留批量导入导出文件、搜索、待办、双方画像和归档。1.3.1 新增首页与总结页的「批量 AI 总结」、更深的自画像/关系分析（荣格与人本主义视角、未来情景规划），并优化大数据同步。macOS 首次读取前需按说明运行一次 `tools/wechat-local/setup-macos-wechat.command`。
 
 ## 快速开始
 
