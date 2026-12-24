@@ -1,4 +1,4 @@
 72621b1c9fcb1891e04a5d03428d82347a2fcd9e261d8551726946108430355f  ShiYu-Setup-1.0.0.exe
 c880c6c767f29141b720f8e28cdcc473f70c66b7c2fd10de7dfcd70bee8b5050  ShiYu-Portable-1.0.0.exe
 a2269491399216c67b6d6469fea7b243e05614a264eabec26996ce0013dcae6f  ShiYu-Setup-1.0.0.exe.blockmap
-b21b5f1896e58eaa5b3981b35ced11c4a00fd48ecbacad6531f217af7e9fc65b  ShiYu-win-unpacked-v1.0.0.zip
+7f26c1517c088bc3f4fa42759adce82b9ce7bf9e07966818d65e5154c25a3ac8  ShiYu-win-unpacked-v1.0.0.zip
