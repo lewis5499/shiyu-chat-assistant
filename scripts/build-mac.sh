@@ -27,7 +27,7 @@ binary="$app/Contents/MacOS/$exe"
 framework="$app/Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework"
 for file in "$binary" "$framework"; do
   lipo -archs "$file"
-  lipo -verify_arch x86_64 arm64 "$file"
+  lipo "$file" -verify_arch x86_64 arm64
 done
 codesign --verify --deep --strict --verbose=2 "$app"
 [[ -f "$app/Contents/Resources/app.asar.unpacked/dist-electron/importWorker.cjs" ]]
