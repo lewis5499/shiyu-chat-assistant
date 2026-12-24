@@ -24,6 +24,13 @@ app="${apps[0]}"
 base="release/ShiYu-$version-universal"
 exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
 binary="$app/Contents/MacOS/$exe"
+# Electron resolves helper apps by the main bundle CFBundleName.
+bundle_name=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$app/Contents/Info.plist")
+[[ "$bundle_name" == "$(basename "$app" .app)" ]]
+for helper in "Helper" "Helper (GPU)" "Helper (Plugin)" "Helper (Renderer)"; do
+  helper_app="$app/Contents/Frameworks/$bundle_name $helper.app"
+  [[ -x "$helper_app/Contents/MacOS/$bundle_name $helper" ]]
+done
 framework="$app/Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework"
 for file in "$binary" "$framework"; do
   lipo -archs "$file"

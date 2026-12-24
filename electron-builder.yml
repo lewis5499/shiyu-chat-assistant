@@ -48,7 +48,6 @@ mac:
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
     CFBundleDisplayName: 拾语
-    CFBundleName: ShiYu
     LSMinimumSystemVersion: "13.0"
 dmg:
   title: 拾语 ${version}
