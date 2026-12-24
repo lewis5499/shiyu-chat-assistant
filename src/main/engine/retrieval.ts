@@ -61,11 +61,12 @@ export function retrieveMessages(
   topK = 12,
 ): RetrievalResult {
   const nameById = scope.chatNameById || new Map(chats.map((c) => [c.id, c.name]));
+  const selectedIds = scope.chatIds === null ? null : new Set(scope.chatIds);
   const inScope = allMessages.filter(
     (m) =>
       m.timestamp >= scope.start &&
       m.timestamp < scope.end &&
-      (scope.chatIds === null || scope.chatIds.includes(m.chatId)) &&
+      (!selectedIds || selectedIds.has(m.chatId)) &&
       m.type !== 'system',
   );
   const terms = extractQueryTerms(question, chats);
@@ -176,7 +177,7 @@ export function localAnswer(
     return `• ${ts} · ${m.senderName}${chatName ? `（${chatName}）` : ''}：${snippet}`;
   });
   const lead = fallback
-    ? `没有找到和问题直接相关的内容。下面是「${scopeName}」里最近的 ${sources.length} 条消息，供你参考：`
+    ? `没有找到和问题直接相关的内容。下面是「${scopeName}」里最近的 ${top.length} 条消息，供你参考：`
     : `在「${scopeName}」的 ${totalInScope} 条消息里，找到 ${matchedCount} 条与${terms.slice(0, 4).map((t) => `「${t}」`).join('、') || '这个问题'}相关的记录。下面是其中 ${top.length} 条：`;
   const tail = fallback
     ? '这是本地查找，只能帮你找到相关原文，不会把多条消息放在一起总结。设置 DeepSeek 后，可以让我根据这些内容来回答。'

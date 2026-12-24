@@ -41,7 +41,8 @@ const ORDER: MessageType[] = ['text', 'image', 'voice', 'video', 'file', 'sticke
 
 function csvCell(value: string | number | undefined | null): string {
   const s = value === undefined || value === null ? '' : String(value);
-  return `"${s.replace(/"/g, '""').replace(/\r?\n/g, ' ')}"`;
+  const escaped = /^[\s]*[=+@\-']/.test(s) ? "'" + s : s;
+  return `"${escaped.replace(/"/g, '""')}"`;
 }
 
 function csv(rows: (string | number | undefined | null)[][]): string {
@@ -62,7 +63,7 @@ function fmtFileStamp(ts: number): string {
 }
 
 function messagesInArchive(ws: Workspace, opts: ArchiveOptions): Message[] {
-  const chatSet = opts.chatIds && opts.chatIds.length ? new Set(opts.chatIds) : null;
+  const chatSet = opts.chatIds != null ? new Set(opts.chatIds) : null;
   const start = opts.start ?? -Infinity;
   const end = opts.end ?? Infinity;
   return ws.messages
@@ -72,7 +73,7 @@ function messagesInArchive(ws: Workspace, opts: ArchiveOptions): Message[] {
 
 function scopeLabel(ws: Workspace, opts: ArchiveOptions): string {
   if (opts.scopeLabel) return opts.scopeLabel;
-  const chatSet = opts.chatIds && opts.chatIds.length ? new Set(opts.chatIds) : null;
+  const chatSet = opts.chatIds != null ? new Set(opts.chatIds) : null;
   const chatLabel = !chatSet
     ? '所有聊天'
     : chatSet.size === 1
@@ -80,7 +81,7 @@ function scopeLabel(ws: Workspace, opts: ArchiveOptions): string {
       : `${chatSet.size} 个会话`;
   const hasRange = opts.start !== undefined || opts.end !== undefined;
   return hasRange
-    ? `${chatLabel} · ${formatFullDateTime(opts.start ?? Math.min(...ws.messages.map((m) => m.timestamp))).slice(0, 10)} 至 ${formatFullDateTime((opts.end ?? (Date.now() + 86400000)) - 1).slice(0, 10)}`
+    ? `${chatLabel} · ${formatFullDateTime(opts.start ?? ws.messages.reduce((n, m) => Math.min(n, m.timestamp), Date.now())).slice(0, 10)} 至 ${formatFullDateTime((opts.end ?? (Date.now() + 86400000)) - 1).slice(0, 10)}`
     : chatLabel;
 }
 
@@ -101,6 +102,9 @@ export function buildArchive(
   const messages = messagesInArchive(workspace, opts);
   const chatName = new Map(workspace.chats.map((c) => [c.id, c.name]));
   const chatPlatform = new Map(workspace.chats.map((c) => [c.id, c.platform === 'qq' ? 'QQ' : c.platform === 'wechat' ? '微信' : '其他']));
+  // Reports and tasks can quote conversations outside the selection.
+  const includeReports = opts.includeReports !== false && opts.chatIds == null && opts.start == null && opts.end == null;
+  const chatById = new Map(workspace.chats.map(c => [c.id, c]));
   const includeMedia = opts.includeMedia !== false;
   const mediaEntries: MediaEntry[] = [];
   const usedPaths = new Set<string>();
@@ -130,7 +134,8 @@ export function buildArchive(
     let status: MediaEntry['status'] = '已记录(未附文件)';
     const sourcePath = m.mediaRef ? path.resolve(mediaDir, m.mediaRef) : null;
     const root = path.resolve(mediaDir);
-    const safeSource = sourcePath && (sourcePath === root || sourcePath.startsWith(root + path.sep)) ? sourcePath : null;
+    const safeSource = sourcePath && sourcePath.startsWith(root + path.sep) && fs.existsSync(sourcePath)
+      && fs.realpathSync(sourcePath).startsWith(fs.realpathSync(root) + path.sep) ? sourcePath : null;
     const baseName = safeFileName(m.mediaName || (safeSource ? path.basename(safeSource) : m.id), m.type);
     const folder = TYPE_FOLDERS[m.type];
     let rel = `${folder}/${fmtFileStamp(m.timestamp)}_${safeFileName(chatName.get(m.chatId) || '会话', '会话')}_${safeFileName(m.senderName, '发送者')}_${baseName}`;
@@ -160,6 +165,7 @@ export function buildArchive(
   // 2) Human-readable text records, grouped by conversation.
   const textMessages = messages.filter((m) => m.type === 'text');
   const chatsWithText = new Set(textMessages.map((m) => m.chatId));
+  const textFiles = new Set<string>();
   for (const chatId of chatsWithText) {
     const chat = workspace.chats.find((c) => c.id === chatId);
     const list = textMessages.filter((m) => m.chatId === chatId);
@@ -180,7 +186,12 @@ export function buildArchive(
       lines.push(`**${pad2(d.getHours())}:${pad2(d.getMinutes())} · ${m.senderName}${m.isSelf ? '（本人）' : ''}**`, '');
       lines.push(m.text.replace(/\r/g, ''), '');
     }
-    zip.addFile(`${TYPE_FOLDERS.text}/按会话/${safeFileName(chat?.name || chatId)}.md`, Buffer.from(lines.join('\n'), 'utf8'));
+    const stem = safeFileName(chat?.name || chatId);
+    let suffix = 1;
+    let filename = stem;
+    while (textFiles.has(filename.toLowerCase())) filename = stem + '_' + (++suffix);
+    textFiles.add(filename.toLowerCase());
+    zip.addFile(`${TYPE_FOLDERS.text}/按会话/${filename}.md`, Buffer.from(lines.join('\n'), 'utf8'));
   }
   if (messages.length > 0) {
     const allText = messages
@@ -221,7 +232,7 @@ export function buildArchive(
 
   // 4) Indexes.
   const msgRows: (string | number | undefined | null)[][] = [[
-    '序号', '时间', '平台', '会话', '会话类型', '发送者', '是否本人', '消息类型', '内容', '原文件名', '归档文件', '消息ID',
+    '序号', '时间', '平台', '会话', '会话类型', '发送者', '是否本人', '消息类型', '内容', '原文件名', '归档文件', '消息ID', '源会话ID', '发送者ID', '毫秒时间', '链接', '索引版本', '源消息ID', '会话分类',
   ]];
   messages.forEach((m, i) => {
     const e = exportedByMsg.get(m.id);
@@ -230,14 +241,14 @@ export function buildArchive(
       formatFullDateTime(m.timestamp),
       chatPlatform.get(m.chatId) || '',
       chatName.get(m.chatId) || '',
-      workspace.chats.find((c) => c.id === m.chatId)?.kind === 'group' ? '群聊' : '私聊',
+      chatById.get(m.chatId)?.kind === 'group' ? '群聊' : '私聊',
       m.senderName,
       m.isSelf ? '是' : '否',
       TYPE_LABELS[m.type],
       m.text || (m.type === 'link' ? m.url || '' : ''),
       m.mediaName || '',
       e?.exportedPath || '',
-      m.id,
+      m.id, chatById.get(m.chatId)?.sourceUsername, m.senderId, m.timestamp, m.url, '2', m.sourceId, chatById.get(m.chatId)?.category,
     ]);
   });
   zip.addFile('索引/消息明细.csv', Buffer.from(csv(msgRows), 'utf8'));
@@ -267,7 +278,7 @@ export function buildArchive(
     chatRows.push([
       chat.id,
       chat.name,
-      chatPlatform.get(chat.id) === '微信' ? '微信' : 'QQ',
+      chatPlatform.get(chat.id) || '其他',
       chat.kind === 'group' ? '群聊' : '私聊',
       chat.category === 'personal' ? '私人与生活' : '工作协作',
       st.count,
@@ -319,7 +330,7 @@ export function buildArchive(
   overview.push('01_文字记录/           按会话 Markdown + 按时间 TXT');
   overview.push('02_图片/ … 06_表情/    原件 + 每类记录.md');
   overview.push('07_链接/ 08_位置/ 09_系统消息/ 10_其他/');
-  overview.push('11_AI总结/            已生成的周期报告与工作台账');
+  if (includeReports) overview.push('11_AI总结/            已生成的周期报告与工作台账');
   overview.push('索引/                 消息明细、媒体附件、会话列表、分类统计');
   overview.push('99_导出说明/          缺失附件清单、导入与隐私说明', '```', '');
   overview.push('## 如何再次导入', '', '在拾语中打开「导出与导入 → 导入聊天记录」，选择这个 ZIP 即可恢复消息与已导出的媒体。也可以直接查看 Markdown 或 CSV。', '');
@@ -342,7 +353,7 @@ export function buildArchive(
   ].join('\n'), 'utf8'));
 
   // 6) AI reports & tasks.
-  if (opts.includeReports !== false) {
+  if (includeReports) {
     if (workspace.reports.length > 0) {
       const markdown = [...workspace.reports]
         .sort((a, b) => b.generatedAt - a.generatedAt)

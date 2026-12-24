@@ -31,24 +31,34 @@ export default function ImportModal({
 }) {
   const { workspace, refresh, toast } = useApp();
   const [selfId, setSelfId] = useState('');
-  const [replace, setReplace] = useState(true);
+  const [replace, setReplace] = useState(false);
+  const [confirmReplace, setConfirmReplace] = useState(false);
+  const [category, setCategory] = useState<'work' | 'personal'>('work');
+  const [watchFile, setWatchFile] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!preview) return;
-    setSelfId(preview.suggestedSelfId || '');
-    setReplace(workspace.messages.length > 0);
+    setSelfId(preview.suggestedSelfId || (preview.isShiyuArchive ? '__none__' : ''));
+    setReplace(workspace.demo && !workspace.tasks.some(t => t.origin === 'manual'));
+    setCategory('work');
+    setWatchFile(false);
+    setConfirmReplace(false);
     setError('');
     setBusy(false);
   }, [preview?.token]);
 
   if (!preview) return null;
-  const hasExisting = workspace.messages.length > 0;
-  const selfExtra = preview.suggestedSelfId && !preview.senders.some((sender) => sender.id === preview.suggestedSelfId)
-    ? { id: preview.suggestedSelfId, name: preview.suggestedSelfName || '我', count: 0 }
-    : null;
-  const senderOptions = selfExtra ? [selfExtra, ...preview.senders] : preview.senders;
+  const hasExisting = workspace.messages.length > 0 || workspace.tasks.length > 0 || workspace.reports.length > 0 || workspace.questions.length > 0;
+  const needsConfirmation = hasExisting && replace && (!workspace.demo || workspace.tasks.some(t => t.origin === 'manual'));
+  const names = new Map<string, number>();
+  for (const s of preview.senders) names.set(s.name, (names.get(s.name) || 0) + 1);
+  const senderOptions = [
+    ...(preview.suggestedSelfId === '__marked__' ? [{ id: '__marked__', name: '使用文件中的本人标记', count: 0 }] : []),
+    { id: '__none__', name: '本次没有我的发言', count: 0 },
+    ...preview.senders,
+  ];
   const self = senderOptions.find((s) => s.id === selfId);
   const counts = Object.entries(preview.typeCounts).filter(([, n]) => n > 0);
 
@@ -67,7 +77,7 @@ export default function ImportModal({
     setBusy(true);
     setError('');
     try {
-      const res = await window.shiyu.commitImport({ token: preview.token, selfSenderId: selfId, replaceDemo: replace });
+      const res = await window.shiyu.commitImport({ token: preview.token, selfSenderId: selfId, replaceDemo: replace, confirmReplace, watchFile, category });
       await refresh();
       toast(`已导入 ${res.importedMessages} 条消息${res.skippedDuplicates > 0 ? `，跳过 ${res.skippedDuplicates} 条重复消息` : ''}。`, 'success');
       onImported(res.chatId);
@@ -91,11 +101,11 @@ export default function ImportModal({
       footer={
         <>
           <div className="import-footer-note">
-            <ShieldCheck size={13} /> {preview.sourceKind === 'wechat-local' ? '直接从本机微信数据库读取，不会上传' : '文件只在这台电脑上解析，不会上传'}
+            <ShieldCheck size={13} /> 文件只在这台电脑上解析
           </div>
           <div className="modal-footer-actions">
             <button className="btn secondary" onClick={close} disabled={busy}>取消</button>
-            <button className="btn primary" onClick={commit} disabled={busy || preview.messageCount === 0 || !selfId}>
+            <button className="btn primary" onClick={commit} disabled={busy || preview.messageCount === 0 || !selfId || (needsConfirmation && !confirmReplace)}>
               {busy ? <span className="spinner" /> : <Check size={15} />}
               {busy ? '正在导入…' : !hasExisting ? '导入' : replace ? '替换并导入' : '合并导入'}
             </button>
@@ -134,7 +144,7 @@ export default function ImportModal({
       <section className="import-section">
         <div className="import-section-head">
           <div><strong><UserRound size={14} /> 哪一位是你？</strong></div>
-          {preview.sourceKind === 'wechat-local' && <span className="badge-soft"><ShieldCheck size={11} /> 来自本机微信数据库</span>}
+          {preview.sourceKind === 'export-files' && <span className="badge-soft"><ShieldCheck size={11} /> 批量导入</span>}
           {preview.isShiyuArchive && <span className="badge-soft"><ShieldCheck size={11} /> 文件里已经标明了你是谁</span>}
         </div>
         {preview.isShiyuArchive && self ? (
@@ -149,7 +159,7 @@ export default function ImportModal({
               value={selfId}
               options={senderOptions.map((s) => ({
                 value: s.id,
-                label: s.count > 0 ? `${s.name}（${s.count} 条）` : `${s.name}（本次范围没有发言）`,
+                label: s.count > 0 ? `${s.name}（${s.count} 条）${(names.get(s.name) || 0) > 1 ? ' · ' + s.id : ''}` : s.name,
               }))}
               onChange={setSelfId}
               ariaLabel="选择本人身份"
@@ -180,19 +190,24 @@ export default function ImportModal({
         <section className="import-replace-row">
           <div>
             <strong>导入方式</strong>
-            <p>{replace ? `会先清空当前的 ${workspace.chats.length} 个聊天和 ${workspace.messages.length} 条消息，再导入这批记录。` : `会保留当前的 ${workspace.chats.length} 个聊天，并把新记录按聊天名称合并进来。如果记录里的「我」和当前不同，建议选择替换。`}</p>
+            <p>{replace ? `会先清空当前的 ${workspace.chats.length} 个聊天和 ${workspace.messages.length} 条消息，再导入这批记录。` : `会保留当前的 ${workspace.chats.length} 个聊天，优先按来源会话 ID 合并，缺少 ID 时按平台、类型和名称合并。如果记录里的「我」和当前不同，建议选择替换。`}</p>
           </div>
           <div className="replace-options">
             <button type="button" className={cx('replace-option', replace && 'active')} onClick={() => setReplace(true)}>
               <strong>替换当前数据</strong><span>先清空，再导入</span>
             </button>
-            <button type="button" className={cx('replace-option', !replace && 'active')} onClick={() => setReplace(false)}>
+            <button type="button" className={cx('replace-option', !replace && 'active')} onClick={() => { setReplace(false); setConfirmReplace(false); }}>
               <strong>合并到当前数据</strong><span>保留现有记录</span>
             </button>
           </div>
         </section>
       )}
 
+      {!preview.isShiyuArchive && <div className="sy-check"><span>新会话分类</span>
+        <SelectMenu ariaLabel="新会话分类" value={category} options={[{value:'work', label:'工作'}, {value:'personal', label:'私人'}]} onChange={v => setCategory(v as 'work' | 'personal')}/>
+        <span>已有会话保持原分类</span></div>}
+      {needsConfirmation && <label className="sy-check danger"><input type="checkbox" checked={confirmReplace} onChange={e => setConfirmReplace(e.target.checked)} />确认替换现有消息、附件、报告、问答和待办。请先备份重要数据。</label>}
+      {preview.watchable && <label className="sy-check"><input type="checkbox" checked={watchFile} onChange={e => setWatchFile(e.target.checked)} />本次运行期间，每 10 秒检查所选文件，补入所选会话的新消息。退出后停止，不调用 AI。{workspace.wechatSync ? '此操作会切换跟踪来源。' : ''}</label>}
       {error && <div className="inline-alert error compact"><AlertTriangle size={15} /><div><strong>没有导入成功</strong><span>{error}</span></div></div>}
     </Modal>
   );

@@ -60,7 +60,7 @@ export default function WechatImportModal({
   const [list, setList] = useState<WechatChatList | null>(null);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [rangeMode, setRangeMode] = useState<RangeMode>('30');
+  const [rangeMode, setRangeMode] = useState<RangeMode>('all');
   const [startKey, setStartKey] = useState(toDateKey(Date.now() - 29 * 86_400_000));
   const [endKey, setEndKey] = useState(toDateKey(Date.now()));
   const [scanNonce, setScanNonce] = useState(0);
@@ -75,11 +75,14 @@ export default function WechatImportModal({
     setError('');
     setList(null);
     setQuery('');
-    setRangeMode('30');
+    setRangeMode('all');
     setStartKey(toDateKey(Date.now() - 29 * 86_400_000));
     setEndKey(toDateKey(Date.now()));
+    let token = '';
     window.shiyu.listWechatChats().then((result) => {
-      if (cancelled) return;
+      if (!result) { if (!cancelled) onClose(); return; }
+      token = result.selectionId;
+      if (cancelled) { void window.shiyu.cancelImport({ token }); return; }
       setList(result);
       setSelected(new Set(result.chats.map((chat) => chat.username)));
     }).catch((err) => {
@@ -88,14 +91,14 @@ export default function WechatImportModal({
     }).finally(() => {
       if (!cancelled) setLoading(false);
     });
-    return () => { cancelled = true; };
+    return () => { cancelled = true; if (token) void window.shiyu.cancelImport({ token }); };
   }, [open, scanNonce]);
 
   const filtered = useMemo(() => {
     if (!list) return [];
     const needle = query.trim().toLowerCase();
     if (!needle) return list.chats;
-    return list.chats.filter((chat) => chat.name.toLowerCase().includes(needle) || chat.username.toLowerCase().includes(needle));
+    return list.chats.filter((chat) => chat.name.toLowerCase().includes(needle) || chat.sourceLabel?.toLowerCase().includes(needle));
   }, [list, query]);
 
   function toggle(username: string) {
@@ -108,7 +111,7 @@ export default function WechatImportModal({
   }
 
   function selectAll() {
-    setSelected(new Set((list?.chats || []).map((chat) => chat.username)));
+    setSelected(new Set(filtered.map(chat => chat.username)));
   }
 
   function clearAll() {
@@ -135,8 +138,8 @@ export default function WechatImportModal({
     const seq = ++requestSeq.current;
     try {
       const result = await window.shiyu.pickImportFile('wechat', {
-        startMs,
-        endMs,
+        startMs, selectionId: list.selectionId,
+        endMs: rangeMode === 'custom' ? endMs : undefined,
         chatUsernames: [...selected],
       });
       if (seq !== requestSeq.current) return;
@@ -164,14 +167,14 @@ export default function WechatImportModal({
   return (
     <Modal
       open={open}
-      title="从本机微信读取"
+      title="批量导入"
       subtitle="选择时间范围和要导入的人或群，先显示预览，再确认导入"
       icon={<MessageSquareText size={18} />}
       width={760}
       onClose={close}
       footer={
         <>
-          <div className="import-footer-note">只在这台电脑上读取微信数据库，不会上传</div>
+          <div className="import-footer-note">文件仅在本机解析</div>
           <div className="modal-footer-actions">
             <button className="btn secondary" onClick={close} disabled={busy}>取消</button>
             <button className="btn primary" onClick={readSelected} disabled={loading || busy || selectedCount === 0}>
@@ -186,16 +189,16 @@ export default function WechatImportModal({
         {loading && (
           <div className="wx-scan-state">
             <span className="spinner" />
-            <strong>正在扫描本机微信里的聊天</strong>
-            <span>第一次需要从运行中的微信读取数据库密钥，大约几秒钟。</span>
+            <strong>选择聊天导出文件</strong>
+            <span>支持同时选择多个 JSON、CSV、TSV、TXT 或 HTML 文件。</span>
           </div>
         )}
 
         {!loading && error && !list && (
           <div className="inline-alert error">
             <AlertTriangle size={16} />
-            <div><strong>没有读到本机微信聊天</strong><span>{error}</span></div>
-            <button className="text-btn" onClick={() => setScanNonce((n) => n + 1)}>重新扫描</button>
+            <div><strong>无法读取导出文件</strong><span>{error}</span></div>
+            <button className="text-btn" onClick={() => setScanNonce((n) => n + 1)}>重新选择</button>
           </div>
         )}
 
@@ -229,7 +232,7 @@ export default function WechatImportModal({
                 <p className="wx-range-warn"><AlertTriangle size={13} /> 全部历史可能包含几万到几十万条消息，读取和保存会慢一些。建议先选需要的聊天，或分几次导入。</p>
               )}
             </div>
-            <p className="wx-media-note">图片、语音、视频目前只保留文字占位，原图不会随本机微信导入复制；需要查看原图，请导入包含媒体的导出文件。</p>
+            <p className="wx-media-note">普通导出文件只保留附件描述。需要恢复图片和语音时，请单独选择含有原件的拾语归档 ZIP。</p>
 
             <div className="wx-import-block">
               <div className="wx-block-head">
@@ -238,7 +241,7 @@ export default function WechatImportModal({
                   <span>已选 {selectedCount} / {totalCount}</span>
                 </div>
                 <div className="wx-chat-pick-actions">
-                  <button type="button" className="text-btn" onClick={selectAll} disabled={allSelected}>全选</button>
+                  <button type="button" className="text-btn" onClick={selectAll} disabled={allSelected && !query}>{query ? '仅选匹配项' : '全选'}</button>
                   <button type="button" className="text-btn" onClick={clearAll} disabled={selectedCount === 0}>清空</button>
                 </div>
               </div>
@@ -267,14 +270,14 @@ export default function WechatImportModal({
                       <span className="wx-chat-pick-avatar">{chat.kind === 'group' ? <UsersRound size={15} /> : chat.name.slice(0, 1)}</span>
                       <span className="wx-chat-pick-main">
                         <strong>{chat.name}</strong>
-                        <small>{chat.kind === 'group' ? '群聊' : '私聊'}{chat.end ? ` · 最近 ${formatDateTime(chat.end)}` : ''}</small>
+                        <small>{chat.kind === 'group' ? '群聊' : '私聊'} · {chat.count} 条{chat.sourceLabel ? ' · ' + chat.sourceLabel : ''}{chat.end ? ` · 最近 ${formatDateTime(chat.end)}` : ''}</small>
                       </span>
                     </button>
                   );
                 })}
                 {filtered.length === 0 && (
                   <div className="wx-chat-pick-empty">
-                    {totalCount === 0 ? '没有从微信索引里找到可导入的聊天。' : '没有找到匹配的聊天。'}
+                    {totalCount === 0 ? '没有可导入的聊天。' : '没有找到匹配的聊天。'}
                   </div>
                 )}
               </div>

@@ -131,7 +131,7 @@ export default function Settings() {
     try {
       const next = await window.shiyu.setWechatSyncEnabled(!workspace.wechatSync.enabled);
       await refresh();
-      toast(next.wechatSync?.enabled ? '已开启微信新消息自动同步。' : '已暂停微信新消息自动同步。', 'success');
+      toast(next.wechatSync?.enabled ? '已开启导出文件自动更新。' : '已暂停导出文件自动更新。', 'success');
     } catch (error) {
       toast(`切换自动同步没有成功：${(error as Error).message}`, 'error');
     } finally {
@@ -218,7 +218,7 @@ export default function Settings() {
                 </button>
                 <button type="button" role="tab" aria-selected={provider === 'ollama'} className={cx('provider-tab', provider === 'ollama' && 'active')} onClick={() => setProvider('ollama')}>
                   <Cpu size={15} />
-                  <span><strong>本机 Ollama</strong><small>本地小模型，数据不出本机</small></span>
+                  <span><strong>本机 Ollama</strong><small>连接指定的 Ollama 服务</small></span>
                 </button>
               </div>
 
@@ -241,7 +241,7 @@ export default function Settings() {
                     </button>
                   </div>
                   <small className="field-help">
-                    {hasSafeStorage ? 'API Key 会通过 Windows 的安全存储加密，只保存在这台电脑上。' : '系统安全存储不可用，API Key 将以本地编码的形式保存。'}
+                    {hasSafeStorage ? 'API Key 使用系统安全存储加密保存在本机。' : '系统安全存储不可用，暂时无法保存 API Key。'}
                   </small>
                 </label>
                 <label className="field">
@@ -265,7 +265,7 @@ export default function Settings() {
                 <label className="field span-2">
                   <span>Ollama 地址</span>
                   <input value={ollamaBaseUrl} onChange={(e) => setOllamaBaseUrl(e.target.value)} placeholder="http://127.0.0.1:11434" spellCheck={false} />
-                  <small className="field-help">默认 http://127.0.0.1:11434。Windows 和 macOS 都支持；只需本机 Ollama 正在运行，不需要 API Key，也不会把聊天发送到云端。</small>
+                  <small className="field-help">默认 http://127.0.0.1:11434。填写非本机地址时，相关文字将发送到对应服务器。</small>
                 </label>
                 <div className="field span-2">
                   <span>Ollama 模型</span>
@@ -330,7 +330,7 @@ export default function Settings() {
                     </button>
                   )}
                   {provider === 'ollama' && (
-                    <span className="settings-foot-note">无需 API Key；模型在本机运行</span>
+                    <span className="settings-foot-note">无需 API Key，使用上方地址</span>
                   )}
                 </div>
                 <div className="settings-foot-actions">
@@ -349,7 +349,7 @@ export default function Settings() {
               <summary>数据会发送到哪里？</summary>
               <div className="details-body">
                 <p><strong>在这台电脑上：</strong>导入、统计、查找和导出都在本机完成。</p>
-                <p><strong>DeepSeek：</strong>只有你主动生成总结、提问、纠偏、生成导图/画像或回复时，才会把所选范围内的文字发送给 DeepSeek。图片、语音、视频、文件和 API Key 都不会发送。</p>
+                <p><strong>DeepSeek：</strong>只有你主动生成总结、提问、纠偏、生成导图/画像或回复时，才会把所选范围内的文字发送给 DeepSeek。不上传附件原件。API Key 会发送至你设置的服务地址用于鉴权，使用自定义地址前请确认可信。</p>
                 <p><strong>本机 Ollama：</strong>选择「本机 Ollama」后，这些请求只发送到你填写的本机地址（默认 127.0.0.1:11434），不经过拾语的服务器；首次调用会加载模型，可能较慢。若把地址改成局域网/远程主机，请自行确认对方可信。</p>
                 <p><strong>请注意：</strong>AI 可能会说错，请以原始聊天记录为准。请只处理你本人或已获授权的聊天记录。</p>
               </div>
@@ -378,7 +378,7 @@ export default function Settings() {
                     const res = await window.shiyu.exportWorkspaceBackup();
                     if (!res.canceled && res.path) toast(`备份已保存到 ${res.path}`, 'success');
                   } catch (e) { toast(`备份没有成功：${(e as Error).message}`, 'error'); }
-                }}><Database size={14} /> 备份聊天数据</button>
+                }}><Database size={14} /> 备份工作区（不含附件）</button>
                 <button className="btn secondary wide small" onClick={() => setConfirm({
                   title: '要从备份恢复吗？',
                   body: '会用你选择的备份文件替换当前所有聊天记录、总结、聊天上下文和待办事项。这一步不能撤销，也不会删除本机的图片、语音等文件。建议先备份当前数据。',
@@ -390,7 +390,7 @@ export default function Settings() {
                       toast('已从备份恢复。', 'success');
                     }
                   },
-                })} disabled={!workspace.messages.length && !workspace.reports.length}><Upload size={14} /> 从备份恢复</button>
+                })}><Upload size={14} /> 从备份恢复</button>
               </div>
               <div className="data-divider" />
               <div className="settings-button-stack">
@@ -425,21 +425,29 @@ export default function Settings() {
             {workspace.wechatSync && (
               <section className="card settings-card wechat-sync-card">
                 <div className="inspector-head">
-                  <h3>微信新消息自动同步</h3>
+                  <h3>导出文件自动更新</h3>
                   <span className={cx('sync-badge', workspace.wechatSync.enabled && 'is-on')}>
                     {workspace.wechatSync.enabled ? '同步中' : '已关闭'}
                   </span>
                 </div>
                 <p className="sync-desc">
-                  已导入的 {workspace.wechatSync.chatUsernames.length} 个聊天，收到或发出的新消息会自动补进对话，并保存和备份。
+                  {workspace.wechatSync.accountName} · 跟踪 {workspace.wechatSync.chatUsernames.length} 个会话。只追加新消息，退出后需重新选择文件。
                 </p>
                 {workspace.wechatSync.lastError ? (
                   <p className="sync-error"><AlertTriangle size={13} /> {workspace.wechatSync.lastError}</p>
                 ) : (
                   <p className="sync-meta">
-                    每 5 秒检查一次{workspace.wechatSync.lastSyncAt ? ` · 上次新增 ${new Date(workspace.wechatSync.lastSyncAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}` : ''}
+                    启用时每 10 秒检查一次{workspace.wechatSync.lastSyncAt ? ` · 上次读取 ${new Date(workspace.wechatSync.lastSyncAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}` : ''}
                   </p>
                 )}
+                <button className="btn secondary wide small" disabled={syncBusy} onClick={async () => {
+                  setSyncBusy(true);
+                  try {
+                    const result = await window.shiyu.refreshExports();
+                    if (!result.added) toast('已检查，没有新消息。', 'success');
+                  } catch (e) { toast((e as Error).message, 'error'); }
+                  finally { setSyncBusy(false); }
+                }}>立即检查</button>
                 <button className="btn secondary wide small" onClick={toggleWechatSync} disabled={syncBusy}>
                   {syncBusy ? <span className="spinner" /> : <RefreshCw size={14} />}
                   {workspace.wechatSync.enabled ? '暂停自动同步' : '开启自动同步'}

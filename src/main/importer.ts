@@ -18,6 +18,7 @@ import type { Workspace as WS } from '../shared/types';
 import { safeFileName, TYPE_LABELS } from './archive';
 
 export interface ParsedMessage {
+  sourceId?: string;
   id?: string;
   senderId: string;
   senderName: string;
@@ -35,7 +36,7 @@ export interface ParsedMessage {
 
 export interface ParsedChat {
   name: string;
-  /** Original WeChat account/group id when this chat came from the local database. */
+  /** Stable conversation identifier supplied by the export. */
   sourceUsername?: string;
   kind: ChatKind;
   platform: Platform;
@@ -50,7 +51,7 @@ export interface ParsedImport {
   chats: ParsedChat[];
   warnings: string[];
   isShiyuArchive: boolean;
-  sourceKind?: 'wechat-local';
+  sourceKind?: 'export-files';
   archivePath?: string;
   archiveSelfId?: string;
   archiveSelfName?: string;
@@ -82,7 +83,7 @@ function decodeText(buf: Buffer): string {
   return utf;
 }
 
-export function parseCsv(input: string): string[][] {
+export function parseCsv(input: string, delimiter = ','): string[][] {
   const text = input.replace(/^\uFEFF/, '');
   const rows: string[][] = [];
   let row: string[] = [];
@@ -97,9 +98,9 @@ export function parseCsv(input: string): string[][] {
           i += 1;
         } else inQuotes = false;
       } else cell += ch;
-    } else if (ch === '"') {
+    } else if (ch === '"' && !cell) {
       inQuotes = true;
-    } else if (ch === ',') {
+    } else if (ch === delimiter) {
       row.push(cell);
       cell = '';
     } else if (ch === '\n') {
@@ -109,6 +110,7 @@ export function parseCsv(input: string): string[][] {
       row = [];
     } else cell += ch;
   }
+  if (inQuotes) throw new Error('表格末尾有未闭合的引号，请等待文件写完后重试。');
   if (cell !== '' || row.length > 0) {
     row.push(cell.replace(/\r$/, ''));
     if (row.some((c) => c.trim() !== '')) rows.push(row);
@@ -116,22 +118,21 @@ export function parseCsv(input: string): string[][] {
   return rows;
 }
 
-export function parseTimestamp(value: unknown, fallback?: number): number {
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    return value < 1e12 ? Math.round(value * 1000) : Math.round(value);
+export function parseTimestamp(value: unknown, fallback = NaN): number {
+  const s = String(value ?? '').trim();
+  if (/^\d{9,16}(?:\.\d+)?$/.test(s)) {
+    const n = Number(s);
+    return Math.round(n >= 1e15 ? n / 1000 : n >= 1e11 ? n : n * 1000);
   }
-  if (typeof value === 'string') {
-    const s = value.trim();
-    if (/^\d{10,13}$/.test(s)) {
-      const n = Number(s);
-      return n < 1e12 ? n * 1000 : n;
-    }
-    const m = s.match(/^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
-    if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] || 0), Number(m[5] || 0), Number(m[6] || 0)).getTime();
-    const parsed = Date.parse(s);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return fallback ?? Date.now();
+  const match = s.match(/^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?)?(Z|[+-]\d{2}:?\d{2})?$/i);
+  if (!match) return fallback;
+  const [, y, mo, d, h = '0', mi = '0', sec = '0', ms = '', zone] = match;
+  const stamp = new Date(+y, +mo - 1, +d, +h, +mi, +sec, Number(ms.padEnd(3, '0').slice(0, 3)));
+  if (stamp.getFullYear() !== +y || stamp.getMonth() !== +mo - 1 || stamp.getDate() !== +d
+    || +h > 23 || +mi > 59 || +sec > 59) return fallback;
+  if (!zone) return stamp.getTime();
+  const utc = Date.parse(s.replace(' ', 'T'));
+  return Number.isFinite(utc) ? utc : fallback;
 }
 
 function typeFromLabel(raw: string): MessageType {
@@ -205,20 +206,22 @@ function chooseSuggestedSelf(senders: { id: string; name: string; count: number 
 
 function makeParsedPreview(
   parsed: Omit<ParsedImport, 'mediaCount'>,
-  workspace: Workspace,
+  workspace: Pick<Workspace, 'chats' | 'selfName'>,
 ): { parsed: ParsedImport; preview: ImportPreview } {
   const allMsgs = parsed.chats.flatMap((c) => c.messages).sort((a, b) => a.timestamp - b.timestamp);
   const senders = sendersOf(parsed.chats);
   const counts: Record<string, number> = {};
   for (const m of allMsgs) counts[m.type] = (counts[m.type] || 0) + 1;
   const mediaCount = allMsgs.filter((m) => MEDIA_TYPES.includes(m.type)).length;
-  const suggested = parsed.suggestedSelfId
+  const marked = new Set(allMsgs.filter((m) => m.isSelf).map((m) => m.senderId));
+  const suggested = (marked.size > 1 && !parsed.isShiyuArchive ? '__marked__' : [...marked][0]) ?? (senders.some(s => s.id === parsed.suggestedSelfId) ? parsed.suggestedSelfId : null)
     ?? (parsed.isShiyuArchive ? parsed.archiveSelfId ?? null : chooseSuggestedSelf(senders, workspace.selfName));
   const withCounts: ParsedImport = { ...parsed, mediaCount, suggestedSelfId: suggested };
   const suggestedSelfName = parsed.suggestedSelfName || senders.find((sender) => sender.id === suggested)?.name;
   const firstChat = parsed.chats[0];
   const preview: ImportPreview = {
     token: '',
+    sourceKind: parsed.sourceKind,
     fileName: parsed.fileName,
     formatLabel: parsed.formatLabel,
     platform: parsed.platform,
@@ -228,7 +231,7 @@ function makeParsedPreview(
     chatKind: parsed.chats.length === 1 ? firstChat.kind : 'group',
     chatCount: parsed.chats.length,
     messageCount: allMsgs.length,
-    senders: senders.slice(0, 60),
+    senders,
     suggestedSelfId: suggested,
     ...(suggestedSelfName ? { suggestedSelfName } : {}),
     start: allMsgs[0]?.timestamp ?? 0,
@@ -292,7 +295,7 @@ function fromChatLab(obj: any, fileName: string): ParsedImport | null {
     fileName,
     formatLabel: `ChatLab ${obj.chatlab.version || ''} JSON`.trim(),
     platform,
-    chats: [{ name: chatName, kind, platform, messages }],
+    chats: [{ name: chatName, kind, platform, messages, sourceUsername: meta.groupId || meta.chatId ? String(meta.groupId || meta.chatId) : undefined }],
     warnings: obj.chatlab.version && !String(obj.chatlab.version).startsWith('0.0.') ? ['检测到较新的 ChatLab 版本，已按 v0.0.2 字段做兼容读取。'] : [],
     isShiyuArchive: false,
     suggestedSelfId,
@@ -392,7 +395,7 @@ function fromQce(obj: any, fileName: string): ParsedImport | null {
     fileName,
     formatLabel: `QQ Chat Exporter ${obj.metadata?.version ? `v${obj.metadata.version}` : ''} JSON`.trim(),
     platform: 'qq',
-    chats: [{ name: chatName, kind, platform: 'qq', messages }],
+    chats: [{ name: chatName, kind, platform: 'qq', messages, sourceUsername: info.chatId || info.uin ? String(info.chatId || info.uin) : undefined }],
     warnings: messages.length === 0 ? ['没有从导出文件中读到消息，可能消息为空或被过滤。'] : [],
     isShiyuArchive: false,
     suggestedSelfId: selfId || null,
@@ -404,43 +407,55 @@ function fromQce(obj: any, fileName: string): ParsedImport | null {
 // ------------------------- Generic JSON -------------------------
 function fromGenericObject(obj: any, fileName: string): ParsedImport | null {
   if (!obj || typeof obj !== 'object') return null;
+  if (Array.isArray(obj.chats)) {
+    const parts: ParsedImport[] = [];
+    for (const c of obj.chats) {
+      if (!c || !Array.isArray(c.messages)) continue;
+      const part = fromGenericObject({ meta: { platform: obj.platform, ...c, ...c.meta }, messages: c.messages, selfId: obj.selfId, selfName: obj.selfName }, fileName);
+      if (part) parts.push(part);
+    }
+    return { fileName, platform: parts[0]?.platform || 'other', formatLabel: '多会话 JSON', chats: parts.flatMap(p => p.chats), warnings: [], isShiyuArchive: false };
+  }
   const messages = Array.isArray(obj) ? obj : Array.isArray(obj.messages) ? obj.messages : null;
   if (!messages) return null;
-  const baseName = path.basename(fileName, path.extname(fileName));
-  const meta = !Array.isArray(obj) ? obj.meta || obj.chat || obj.chatInfo || {} : {};
-  const platform: Platform = /qq/i.test(String(meta.platform || '')) ? 'qq' : /wechat|weixin|微信/i.test(String(meta.platform || '')) ? 'wechat' : /qq/i.test(fileName) ? 'qq' : /微信|wechat/i.test(fileName) ? 'wechat' : 'other';
-  const chatName = String(meta.name || meta.title || baseName);
-  const kind: ChatKind = /group/i.test(String(meta.type || meta.kind || '')) ? 'group' : 'private';
-  const selfHints = new Set<string>();
-  if (obj.selfId) selfHints.add(String(obj.selfId));
-  if (obj.selfName) selfHints.add(String(obj.selfName));
-  const out: ParsedMessage[] = [];
+  const baseName = chatNameFromFile(fileName);
+  const meta = !Array.isArray(obj) ? obj.meta || obj.chat || obj.chatInfo || obj : {};
+  const fallbackPlatform = platformFromName(String(meta.platform || ''), platformFromName(fileName));
+  const groups = new Map<string, ParsedChat>();
   for (const m of messages) {
     if (!m || typeof m !== 'object') continue;
+    const platform = platformFromName(String(m.platform ?? ''), m.StrTalker ? 'wechat' : fallbackPlatform);
+    const sourceUsername = String(m.chatId ?? m.conversationId ?? m.StrTalker ?? m.talker ?? meta.chatId ?? meta.id ?? '').trim() || undefined;
+    const name = String(m.chatName || m.conversationName || meta.name || meta.title || sourceUsername || baseName);
+    const kind = /group|群聊|@chatroom/i.test(String(m.chatType || meta.type || meta.kind || sourceUsername || '')) ? 'group' : 'private';
+    const key = JSON.stringify([platform, kind, sourceUsername || name]);
+    const group: ParsedChat = groups.get(key) ?? { name, kind, platform, sourceUsername, messages: [] };
+    groups.set(key, group);
     const s = m.sender;
-    const senderId = String(
-      (typeof s === 'object' && s ? s.id ?? s.uid ?? s.uin ?? s.name : s)
-      ?? m.senderId ?? m.from ?? m.author ?? m.username ?? 'unknown',
-    );
-    const senderName = String(
-      (typeof s === 'object' && s ? s.name ?? s.nickname ?? s.groupCard ?? s.displayName : s)
-      ?? m.senderName ?? m.fromName ?? m.authorName ?? m.name ?? senderId,
-    );
-    const ts = parseTimestamp(m.timestamp ?? m.time ?? m.date ?? m.createdAt ?? m.datetime);
+    const senderObject = typeof s === 'object' && s ? s : {};
+    const flagged = /^(true|yes|是|1)$/i.test(String(m.isSelf ?? m.self ?? m.fromSelf ?? m.IsSender ?? m.isSender ?? ''));
+    const senderId = String(m.senderId ?? senderObject.id ?? senderObject.uid ?? senderObject.uin ?? m.from ?? m.author ?? m.username
+      ?? (typeof s === 'object' ? senderObject.name : s) ?? m.senderName ?? (flagged ? 'self' : sourceUsername || 'unknown'));
+    const senderName = String(m.senderName ?? senderObject.name ?? senderObject.nickname ?? senderObject.groupCard ?? senderObject.displayName
+      ?? m.fromName ?? m.authorName ?? m.name ?? (typeof s === 'string' ? s : undefined) ?? (flagged ? '我' : senderId));
+    const ts = parseTimestamp(m.timestamp ?? m.time ?? m.date ?? m.createdAt ?? m.datetime ?? m.CreateTime ?? m.createTime);
     const rawType = m.type ?? m.msgType ?? m.messageType ?? '';
-    const content = m.content ?? m.text ?? m.message ?? m.body ?? '';
+    const content = m.content ?? m.text ?? m.message ?? m.body ?? m.StrContent ?? '';
     const textValue = typeof content === 'string' ? content : JSON.stringify(content);
     let type: MessageType = typeof rawType === 'number' || /^\d+$/.test(String(rawType)) ? chatlabType(rawType) : typeFromLabel(String(rawType || 'text'));
+    if (m.Type !== undefined && m.StrContent !== undefined) {
+      type = ({ 1: 'text', 3: 'image', 34: 'voice', 43: 'video', 47: 'sticker', 48: 'location', 49: 'link', 10000: 'system' } as Record<string, MessageType>)[m.Type] || 'other';
+    }
     let text = textValue;
     if (type === 'text') {
       const ph = detectMediaPlaceholder(textValue);
       if (ph) type = ph.type;
     }
     if (!text) text = `[${type}]`;
-    const isSelf = m.isSelf === true || m.self === true || m.fromSelf === true;
-    if (isSelf) selfHints.add(senderId);
-    out.push({
-      id: m.id !== undefined ? `gen_${String(m.id)}` : undefined,
+    const isSelf = flagged || String(obj.selfId ?? '') === senderId || obj.selfName === senderName;
+    const exportedId = m.id ?? m.msgId ?? m.MsgSvrID;
+    group.messages.push({
+      id: exportedId && String(exportedId) !== '0' ? `gen_${String(exportedId)}` : undefined,
       senderId,
       senderName,
       timestamp: ts,
@@ -453,11 +468,10 @@ function fromGenericObject(obj: any, fileName: string): ParsedImport | null {
   return {
     fileName,
     formatLabel: '通用 JSON 聊天记录',
-    platform,
-    chats: [{ name: chatName, kind, platform, messages: out }],
-    warnings: ['已按通用 JSON 字段解析（sender / timestamp / text / type）。如来源为特定工具，请优先使用 ChatLab 或 QQ Chat Exporter 导出。'],
+    platform: [...groups.values()][0]?.platform || fallbackPlatform,
+    chats: [...groups.values()],
+    warnings: [],
     isShiyuArchive: false,
-    suggestedSelfId: [...selfHints][0] || null,
   };
 }
 
@@ -500,7 +514,7 @@ function parseTxtMessages(content: string, chatName: string, platform: Platform,
   let skipped = 0;
 
   const buildTs = (y: string, mo: string, d: string, h: string, mi: string, s?: string) =>
-    new Date(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(s || 0)).getTime();
+    parseTimestamp(`${y}-${mo}-${d} ${h}:${mi}:${s || '00'}`);
 
   for (const rawLine of lines) {
     const line = rawLine.trimEnd();
@@ -613,8 +627,8 @@ function parseTxtMessages(content: string, chatName: string, platform: Platform,
   if (skipped > 0) warnings.push(`有 ${skipped} 行内容出现在第一条可识别消息之前，已忽略。`);
   const times = filtered.map((m) => m.timestamp);
   if (times.length) {
-    const earliest = Math.min(...times);
-    const latest = Math.max(...times);
+    const earliest = times.reduce((a, b) => Math.min(a, b));
+    const latest = times.reduce((a, b) => Math.max(a, b));
     if (earliest < new Date(2000, 0, 1).getTime() || latest > Date.now() + 2 * 86400000) {
       warnings.push('部分消息时间不在合理范围内，请检查导出文件的时间格式或系统时区。');
     }
@@ -643,19 +657,24 @@ function chatNameFromFile(fileName: string): string {
 }
 
 function fromCsv(content: string, fileName: string): ParsedImport {
-  const rows = parseCsv(content);
+  const tsv = /\.tsv$/i.test(fileName);
+  const rows = parseCsv(content, tsv ? '\t' : ',');
   if (rows.length < 2) return { fileName, formatLabel: 'CSV 聊天记录', platform: platformFromName(fileName), chats: [], warnings: ['CSV 为空或没有数据行。'], isShiyuArchive: false };
   const header = rows[0].map((h) => h.trim().toLowerCase());
   const findIndex = (aliases: RegExp[]): number => header.findIndex((h) => aliases.some((re) => re.test(h)));
-  const iTime = findIndex([/^(时间|日期|发送时间|time|timestamp|datetime|date)$/]);
-  const iSender = findIndex([/^(发送者|发送人|昵称|联系人|sender|from|name|author|accountname|account_name)$/]);
-  const iContent = findIndex([/^(内容|消息|正文|文本|content|text|message|body)$/]);
+  const iTime = findIndex([/^(时间|日期|发送时间|time|timestamp|datetime|date|createtime|create_time)$/]);
+  const iSender = findIndex([/^(发送者|发送人|昵称|联系人|sender|from|name|author|accountname|account_name|sendername|sender_name|senderid)$/]);
+  const iContent = findIndex([/^(内容|消息|正文|文本|content|text|message|body|strcontent)$/]);
   const iType = findIndex([/^(类型|消息类型|type|msgtype|msg_type)$/]);
+  const iSenderId = findIndex([/^(发送者id|senderid|sender_id)$/]);
+  const iChatId = findIndex([/^(会话id|chatid|chat_id|strtalker|talker)$/]);
+  const iMsgId = findIndex([/^(消息id|msgid|messageid|id)$/]);
+  const iKind = findIndex([/^(会话类型|chattype|chat_type)$/]);
   const iChat = findIndex([/^(会话|聊天|群聊|聊天对象|chat|chatname|conversation)$/]);
   const iPlatform = findIndex([/^(平台|platform)$/]);
-  const iSelf = findIndex([/^(是否本人|本人|isself|is_self|self)$/]);
+  const iSelf = findIndex([/^(是否本人|本人|isself|is_self|self|issender)$/]);
   const iUrl = findIndex([/^(链接|url|link)$/]);
-  const iMedia = findIndex([/^(原文件名|文件名|附件|mediaName|filename|file)$/]);
+  const iMedia = findIndex([/^(原文件名|文件名|附件|medianame|filename|file)$/]);
   const warnings: string[] = [];
   if (iTime < 0 || iSender < 0 || iContent < 0) {
     warnings.push('CSV 表头需要至少包含时间、发送者、内容三列（支持中文或英文列名）。');
@@ -663,13 +682,10 @@ function fromCsv(content: string, fileName: string): ParsedImport {
   }
   const baseName = chatNameFromFile(fileName);
   const grouped = new Map<string, ParsedChat>();
-  let prevTs = 0;
   for (const row of rows.slice(1)) {
     if (!row || row.length === 0) continue;
     const rawTime = row[iTime] || '';
-    let ts = parseTimestamp(rawTime, 0);
-    if (!ts) ts = prevTs + 1000;
-    prevTs = ts;
+    const ts = parseTimestamp(rawTime);
     const senderName = (row[iSender] || '未知').trim();
     const rawType = iType >= 0 ? row[iType] || '' : '';
     let type: MessageType = rawType ? typeFromLabel(rawType) : 'text';
@@ -681,13 +697,17 @@ function fromCsv(content: string, fileName: string): ParsedImport {
     if (!text) text = `[${type}]`;
     const chatName = iChat >= 0 && row[iChat] ? row[iChat].trim() : baseName;
     const platform = iPlatform >= 0 && row[iPlatform] ? platformFromName(row[iPlatform], 'other') : platformFromName(fileName);
-    let chat = grouped.get(chatName);
+    const sourceUsername = row[iChatId]?.trim() || undefined;
+    const kind = /group|群聊|@chatroom/i.test(row[iKind] || sourceUsername || '') ? 'group' : 'private';
+    const key = JSON.stringify([platform, kind, sourceUsername || chatName]);
+    let chat = grouped.get(key);
     if (!chat) {
-      chat = { name: chatName, kind: 'private', platform, messages: [] };
-      grouped.set(chatName, chat);
+      chat = { name: row[iChat]?.trim() || sourceUsername || chatName, kind, platform, sourceUsername, messages: [] };
+      grouped.set(key, chat);
     }
     chat.messages.push({
-      senderId: `csv_${hash(senderName, 8)}`,
+      id: row[iMsgId]?.trim() ? 'csv_' + row[iMsgId].trim() : undefined,
+      senderId: row[iSenderId]?.trim() || `csv_${hash(senderName, 8)}`,
       senderName,
       timestamp: ts,
       type,
@@ -699,7 +719,7 @@ function fromCsv(content: string, fileName: string): ParsedImport {
   }
   return {
     fileName,
-    formatLabel: 'CSV 聊天记录',
+    formatLabel: tsv ? 'TSV 聊天记录' : 'CSV 聊天记录',
     platform: [...grouped.values()][0]?.platform || platformFromName(fileName),
     chats: [...grouped.values()],
     warnings,
@@ -712,7 +732,7 @@ function fromHtml(content: string, fileName: string): ParsedImport {
   root.querySelectorAll('script,style,noscript,svg').forEach((el) => el.remove());
   const title = root.querySelector('title')?.textContent?.trim();
   const chatName = title && title.length <= 60 ? title.replace(/[_-]?(聊天记录|消息记录).*$/, '').trim() || chatNameFromFile(fileName) : chatNameFromFile(fileName);
-  const text = root.textContent.replace(/\u00a0/g, ' ').split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
+  const text = (root.querySelector('body') || root).structuredText.replace(/\u00a0/g, ' ').split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
   const platform = platformFromName(`${fileName} ${title || ''} ${content.slice(0, 8000)}`);
   const res = parseTxtMessages(text, chatName, platform, fileName);
   res.formatLabel = 'HTML 文本聊天记录';
@@ -729,6 +749,10 @@ function fromShiyuArchive(filePath: string, fileName: string): ParsedImport | nu
   }
   const entry = zip.getEntry('索引/消息明细.csv');
   if (!entry) return null;
+  const entries = zip.getEntries();
+  if (entries.length > 50000 || entry.header.size > 128 * 1024 * 1024
+    || entries.some(e => e.header.size > 300 * 1024 * 1024)
+    || entries.reduce((n, e) => n + e.header.size, 0) > 1024 ** 3) throw new Error('归档解压后过大，请按会话或时间拆分。');
   const rows = parseCsv(entry.getData().toString('utf8'));
   if (rows.length < 2) return { fileName, formatLabel: '拾语归档 ZIP', platform: 'other', chats: [], warnings: ['归档中的消息明细为空。'], isShiyuArchive: true, archivePath: filePath };
   const header = rows[0].map((h) => h.trim());
@@ -744,6 +768,12 @@ function fromShiyuArchive(filePath: string, fileName: string): ParsedImport | nu
   const iMedia = idx('原文件名');
   const iExport = idx('归档文件');
   const iId = idx('消息ID');
+  const iCategory = idx('会话分类');
+  const iChatId = idx('源会话ID');
+  const iSenderId = idx('发送者ID');
+  const iStamp = idx('毫秒时间');
+  const iVersion = idx('索引版本');
+  const iSourceId = idx('源消息ID');
   const iUrl = idx('链接');
   const warnings: string[] = [];
   if (iTime < 0 || iChat < 0 || iSender < 0) {
@@ -754,18 +784,20 @@ function fromShiyuArchive(filePath: string, fileName: string): ParsedImport | nu
   let selfName: string | undefined;
   for (const row of rows.slice(1)) {
     if (!row.some((c) => c.trim())) continue;
+    if (row[iVersion] === '2') row.forEach((s, n) => { row[n] = s.replace(/^'(?=\s*[=+@\-'])/, ''); });
     const chatName = row[iChat] || '未命名会话';
     const platform: Platform = /qq/i.test(row[iPlatform] || '') ? 'qq' : /微信|wechat/i.test(row[iPlatform] || '') ? 'wechat' : 'other';
     const kind: ChatKind = /群聊|group/i.test(row[iKind] || '') ? 'group' : 'private';
-    const key = `${platform}|${kind}|${chatName}`;
+    const sourceUsername = row[iChatId] || undefined;
+    const key = JSON.stringify([platform, kind, sourceUsername || chatName]);
     let chat = chatMap.get(key);
     if (!chat) {
-      chat = { name: chatName, kind, platform, messages: [] };
+      chat = { name: chatName, kind, sourceUsername, platform, category: row[iCategory] === 'personal' ? 'personal' : row[iCategory] === 'work' ? 'work' : undefined, messages: [] };
       chatMap.set(key, chat);
     }
     const senderName = row[iSender] || '未知';
     const isSelf = /^(是|true|1|yes)$/i.test(row[iSelf] || '');
-    const senderId = `arc_${hash(`${chatName}|${senderName}`, 10)}`;
+    const senderId = row[iSenderId] || `arc_${hash(`${chatName}|${senderName}`, 10)}`;
     if (isSelf) {
       selfId = selfId || senderId;
       selfName = selfName || senderName;
@@ -782,7 +814,8 @@ function fromShiyuArchive(filePath: string, fileName: string): ParsedImport | nu
       id: iId >= 0 && row[iId] ? row[iId] : undefined,
       senderId,
       senderName,
-      timestamp: parseTimestamp(row[iTime]),
+      timestamp: parseTimestamp(row[iStamp] || row[iTime]),
+      sourceId: row[iSourceId] || undefined,
       type,
       text: row[iContent] || (type === 'link' ? row[iUrl] || '' : `[${type}]`),
       isSelf,
@@ -806,7 +839,7 @@ function fromShiyuArchive(filePath: string, fileName: string): ParsedImport | nu
   };
 }
 
-export function parseImportFile(filePath: string, workspace: Workspace): { parsed: ParsedImport; preview: ImportPreview } {
+export function parseImportFile(filePath: string, workspace: Pick<Workspace, 'chats' | 'selfName'>): { parsed: ParsedImport; preview: ImportPreview } {
   const fileName = path.basename(filePath);
   const ext = path.extname(fileName).toLowerCase();
   if (!fs.existsSync(filePath)) throw new Error('找不到所选文件。');
@@ -853,6 +886,13 @@ export function parseImportFile(filePath: string, workspace: Workspace): { parse
   } else {
     throw new Error('暂不支持这个文件类型。支持 .zip（拾语归档）、.json / .jsonl、.txt、.csv、.html。');
   }
+  let invalid = 0;
+  for (const c of parsed.chats) {
+    const valid = c.messages.filter(m => Number.isFinite(m.timestamp) && m.timestamp > 0 && Number.isFinite(new Date(m.timestamp).getTime()));
+    invalid += c.messages.length - valid.length;
+    c.messages = valid;
+  }
+  if (invalid) parsed.warnings.unshift(`已跳过 ${invalid} 条缺少有效时间的消息，请检查原文件。`);
   const chats = parsed.chats.filter((c) => c.messages.length > 0);
   parsed.chats = chats;
   if (chats.length === 0 && parsed.warnings.length === 0) parsed.warnings.push('未解析到任何消息，请检查文件格式。');
@@ -866,10 +906,14 @@ export function previewFromParsed(parsed: ParsedImport, workspace: Workspace, to
   return res.preview;
 }
 
-function chooseChatId(existing: Chat[], platform: Platform, name: string, kind: ChatKind): string {
-  const found = existing.find((c) => c.platform === platform && c.name === name && c.kind === kind);
-  if (found) return found.id;
-  return `imp_${hash(`${platform}|${kind}|${name}`, 10)}`;
+function chooseChatId(existing: Chat[], platform: Platform, name: string, kind: ChatKind, source?: string): string {
+  const found = existing.find(c => c.platform === platform && c.kind === kind &&
+    (source ? c.sourceUsername === source : !c.sourceUsername && c.name === name));
+  return found?.id ?? 'imp_' + hash(JSON.stringify([platform, kind, source || null, source ? '' : name]), 18);
+}
+
+function messageKey(chatId: string, m: ParsedMessage | Message, source?: string): string {
+  return hash(JSON.stringify([chatId, m.timestamp, m.senderId, m.type, m.text, m.mediaName || '', m.url || '', source || '']), 32);
 }
 
 const COLORS = ['#237867', '#C78356', '#54739F', '#A55F70', '#88705C', '#5F7D8D', '#8E7B43', '#7A8F58'];
@@ -886,10 +930,10 @@ export function commitParsedImport(
   workspace: Workspace,
   mediaDir: string,
   parsed: ParsedImport,
-  opts: { selfSenderId?: string; replaceDemo?: boolean; now?: number },
+  opts: { selfSenderId?: string; replaceDemo?: boolean; category?: 'work' | 'personal'; now?: number },
 ): CommitImportResult {
   const now = opts.now ?? Date.now();
-  const stableIds = parsed.sourceKind === 'wechat-local';
+  if (!parsed.chats.some(c => c.messages.length)) throw new Error('没有可导入的消息，已保留原工作区。');
   if (opts.replaceDemo) {
     workspace.chats = [];
     workspace.messages = [];
@@ -903,14 +947,18 @@ export function commitParsedImport(
     workspace.selfName = '我';
     workspace.demo = false;
     workspace.createdAt = now;
+    delete workspace.selfPortrait;
+    delete workspace.demoExplicit;
+    delete workspace.wechatSync;
   }
   workspace.demo = false;
+  delete workspace.demoExplicit;
   const importId = `imp_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
   const selfSender = opts.selfSenderId || parsed.suggestedSelfId || parsed.archiveSelfId || '';
   const selfPreview = sendersOf(parsed.chats).find((s) => s.id === selfSender);
   if (opts.replaceDemo || workspace.selfId === 'self' || workspace.selfName === '我') {
-    workspace.selfId = selfSender || workspace.selfId;
-    workspace.selfName = parsed.archiveSelfName || selfPreview?.name || parsed.suggestedSelfName || workspace.selfName;
+    if (selfSender && !['__none__', '__marked__'].includes(selfSender)) workspace.selfId = selfSender;
+    if (selfSender !== '__none__') workspace.selfName = parsed.archiveSelfName || selfPreview?.name || parsed.suggestedSelfName || workspace.selfName;
   }
   let importedCount = 0;
   let skipped = 0;
@@ -920,12 +968,12 @@ export function commitParsedImport(
   const existingIds = new Set<string>();
   for (const m of workspace.messages) {
     existingIds.add(m.id);
-    existingKeys.add(`${m.chatId}|${m.timestamp}|${m.senderName}|${m.type}|${m.text.slice(0, 120)}`);
+    existingKeys.add(messageKey(m.chatId, m, m.sourceId ?? (/^(cl_|gen_|csv_|qce_)/.test(m.id) ? m.id : undefined)));
   }
   const zip = parsed.isShiyuArchive && parsed.archivePath ? new AdmZip(parsed.archivePath) : null;
   for (const parsedChat of parsed.chats) {
     const platform = parsedChat.platform || parsed.platform || 'other';
-    const chatId = chooseChatId(workspace.chats, platform, parsedChat.name, parsedChat.kind);
+    const chatId = chooseChatId(workspace.chats, platform, parsedChat.name, parsedChat.kind, parsedChat.sourceUsername);
     const existingChat = workspace.chats.find((c) => c.id === chatId);
     if (!existingChat) {
       workspace.chats.push({
@@ -934,14 +982,17 @@ export function commitParsedImport(
         name: parsedChat.name || '导入的聊天',
         ...(parsedChat.sourceUsername ? { sourceUsername: parsedChat.sourceUsername } : {}),
         kind: parsedChat.kind || 'private',
-        category: parsedChat.category || 'work',
+        category: parsedChat.category || (opts.category === 'personal' ? 'personal' : 'work'),
         description: '由导入的聊天记录生成',
         color: COLORS[workspace.chats.length % COLORS.length],
         members: [...new Set(parsedChat.messages.map((m) => m.senderName))].slice(0, 20),
         memberCount: parsedChat.kind === 'group' ? new Set(parsedChat.messages.map((m) => m.senderId)).size : 2,
       });
-    } else if (parsedChat.sourceUsername && !existingChat.sourceUsername) {
-      existingChat.sourceUsername = parsedChat.sourceUsername;
+    } else if (parsedChat.kind === 'group') {
+      const members = new Set(existingChat.members || []);
+      for (const msg of parsedChat.messages) members.add(msg.senderName);
+      existingChat.members = [...members].slice(0, 20);
+      existingChat.memberCount = Math.max(existingChat.memberCount || 0, members.size);
     }
     if (!primaryChatId) {
       primaryChatId = chatId;
@@ -949,59 +1000,35 @@ export function commitParsedImport(
     }
     for (let i = 0; i < parsedChat.messages.length; i += 1) {
       const pm = parsedChat.messages[i];
-      const isSelf = parsed.isShiyuArchive ? !!pm.isSelf : selfSender !== '' && pm.senderId === selfSender;
-      const key = `${chatId}|${pm.timestamp}|${pm.senderName}|${pm.type}|${pm.text.slice(0, 120)}`;
-      if (!stableIds && existingKeys.has(key)) {
+      const isSelf = parsed.isShiyuArchive || selfSender === '__marked__'
+        ? !!pm.isSelf : !!selfSender && selfSender !== '__none__' && pm.senderId === selfSender;
+      const sourceId = parsed.isShiyuArchive ? pm.sourceId : pm.id;
+      const key = messageKey(chatId, pm, sourceId);
+      if (existingKeys.has(key)) {
         skipped += 1;
         continue;
       }
-      let id = pm.id || `msg_${hash(`${chatId}|${pm.timestamp}|${pm.senderName}|${pm.text}|${i}`, 16)}`;
-      if (existingIds.has(id)) {
-        if (stableIds) {
-          skipped += 1;
-          continue;
-        }
-        let n = 1;
-        while (existingIds.has(`${id}_${n}`)) n += 1;
-        id = `${id}_${n}`;
-        if (existingKeys.has(key)) {
-          skipped += 1;
-          continue;
-        }
-      }
+      let id = pm.id || 'msg_' + key.slice(0, 20);
+      if (existingIds.has(id)) id = 'msg_' + key;
+      if (existingIds.has(id)) throw new Error('消息标识冲突，请检查导出文件。');
       let mediaRef: string | undefined;
-      let mediaName = pm.mediaName;
+      const mediaName = pm.mediaName;
       if (MEDIA_TYPES.includes(pm.type)) {
-        let relativeTarget = `imported/${importId}/${safeFileName(path.basename(pm.mediaName || `${id}`), id)}`;
-        let target = path.resolve(mediaDir, relativeTarget);
         if (pm.archivePath && zip) {
           const entry = zip.getEntry(pm.archivePath);
-          if (entry) {
-            const data = entry.getData();
-            const base = path.basename(pm.archivePath);
-            relativeTarget = `imported/${importId}/${safeFileName(base, `${id}`)}`;
-            target = path.resolve(mediaDir, relativeTarget);
+          if (entry && !entry.isDirectory) {
+            const base = safeFileName(path.basename(pm.archivePath), 'media');
+            const relativeTarget = `imported/${importId}/${hash(id, 20)}/${base}`;
+            const target = path.resolve(mediaDir, relativeTarget);
             fs.mkdirSync(path.dirname(target), { recursive: true });
-            fs.writeFileSync(target, data);
-            mediaRef = relativeTarget.replace(/\\/g, '/');
-            mediaName = mediaName || base;
-          }
-        } else if (pm.localPath && fs.existsSync(pm.localPath)) {
-          try {
-            const src = path.resolve(pm.localPath);
-            relativeTarget = `imported/${importId}/${safeFileName(path.basename(src), `${id}`)}`;
-            target = path.resolve(mediaDir, relativeTarget);
-            fs.mkdirSync(path.dirname(target), { recursive: true });
-            fs.copyFileSync(src, target);
-            mediaRef = relativeTarget.replace(/\\/g, '/');
-            mediaName = mediaName || path.basename(src);
-          } catch {
-            mediaRef = undefined;
+            fs.writeFileSync(target, entry.getData(), { flag: 'wx' });
+            mediaRef = relativeTarget;
           }
         }
       }
       workspace.messages.push({
         id,
+        sourceId,
         chatId,
         senderId: pm.senderId,
         senderName: pm.senderName,
@@ -1015,7 +1042,7 @@ export function commitParsedImport(
         ...(pm.url ? { url: pm.url } : {}),
       });
       existingIds.add(id);
-      if (!stableIds) existingKeys.add(key);
+      existingKeys.add(key);
       importedCount += 1;
     }
   }

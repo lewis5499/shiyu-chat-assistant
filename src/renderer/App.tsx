@@ -23,6 +23,7 @@ import {
 import type { BootstrapData, ImportPreview, SettingsPublic, Workspace } from '../shared/types';
 import { AppContext, type AppContextValue, type NavOptions, type Page, type ReportPreset } from './context';
 import { cx } from './components';
+import MessageSearch from './modals/MessageSearch';
 import Sidebar from './layout/Sidebar';
 import ImportModal from './modals/ImportModal';
 import WechatImportModal from './modals/WechatImportModal';
@@ -77,6 +78,18 @@ export default function App() {
   const [boot, setBoot] = useState<BootstrapData | null>(null);
   const [page, setPage] = useState<Page>('dashboard');
   const [activeChatId, setActiveChatId] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [focusNonce, setFocusNonce] = useState(0);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (!document.querySelector('[role="dialog"], .drawer-backdrop')) setSearchOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const [focusMessageId, setFocusMessageId] = useState<string | null>(null);
   const [reportPreset, setReportPreset] = useState<ReportPreset | null>(null);
   const [askPrompt, setAskPrompt] = useState('');
@@ -143,7 +156,7 @@ export default function App() {
         const now = Date.now();
         if (now - syncToastAt.current > 8000) {
           syncToastAt.current = now;
-          toast(`已自动同步 ${payload.added} 条微信新消息，并保存了备份。`, 'success');
+          toast(`已自动同步 ${payload.added} 条导出文件中的新消息。`, 'success');
         }
       }
       setActiveChatId((prev) => prev && payload.workspace.chats.some((chat) => chat.id === prev) ? prev : payload.workspace.chats[0]?.id || '');
@@ -184,6 +197,7 @@ export default function App() {
   }, []);
 
   const navigate = useCallback((next: Page, options: NavOptions = {}) => {
+    if (options.focusMessageId) setFocusNonce(n => n + 1);
     if (options.chatId) {
       setActiveChatId(options.chatId);
       setFocusMessageId(options.focusMessageId ?? null);
@@ -204,7 +218,6 @@ export default function App() {
     importingRef.current = true;
     setImporting(true);
     try {
-      if (source === 'wechat') toast('正在读取本机微信数据库，大约需要几秒钟…', 'info');
       const res = await window.shiyu.pickImportFile(source);
       if (!res.canceled && res.preview) {
         if (res.preview.messageCount === 0) {
@@ -217,7 +230,7 @@ export default function App() {
       }
     } catch (error) {
       const message = (error as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, '');
-      toast(source === 'wechat' ? `读取本机微信没有成功：${message}` : `导入没有成功：${message}`, 'error');
+      toast(source === 'wechat' ? `批量导入没有成功：${message}` : `导入没有成功：${message}`, 'error');
     } finally {
       importingRef.current = false;
       setImporting(false);
@@ -226,10 +239,6 @@ export default function App() {
   const openImport = useCallback(() => { void runImport('file'); }, [runImport]);
   const openWechatImport = useCallback(() => {
     if (importingRef.current) return;
-    if (window.shiyu.platform !== 'win32') {
-      toast('Mac 版暂不支持直接读取微信本机数据库，请用「选择文件」导入已导出的记录。', 'info');
-      return;
-    }
     setWechatPickerOpen(true);
   }, [toast]);
 
@@ -312,6 +321,7 @@ export default function App() {
             <span className="brand-sub">ShiYu</span>
           </div>
           <div className="titlebar-actions">
+            <button className="sy-search-open" onClick={() => setSearchOpen(true)} title="搜索聊天记录 (Ctrl+K)"><ScanSearch size={14}/>搜索消息<kbd>Ctrl K</kbd></button>
             <span className="local-status"><span className="status-dot" /> 数据保存在本机</span>
             <button
               type="button"
@@ -364,7 +374,7 @@ export default function App() {
               {page === 'dashboard' && <Dashboard />}
               {page === 'reports' && <Reports />}
               {page === 'work' && <Work />}
-              {page === 'chats' && <Chats />}
+              {page === 'chats' && <Chats key={focusNonce} />}
               {page === 'growth' && <Growth />}
               {page === 'ask' && <Ask />}
               {page === 'export' && <ExportPage />}
@@ -374,6 +384,7 @@ export default function App() {
         </div>
       </div>
 
+      {searchOpen && <MessageSearch close={() => setSearchOpen(false)}/>}
       <EvidenceModal messageId={evidenceId} onClose={() => setEvidenceId(null)} />
       <ImportModal
         preview={importPreview}

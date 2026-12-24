@@ -65,10 +65,11 @@ export function mergeTasksIntoWorkspace(
     workspace.tasks.push(task);
     added += 1;
   }
-  if (workspace.tasks.length > 140) {
-    workspace.tasks = workspace.tasks
-      .sort((a, b) => Number(a.status === 'done') - Number(b.status === 'done') || b.updatedAt - a.updatedAt)
-      .slice(0, 140);
+  // Keep the automatic suggestion cache bounded without discarding user work.
+  const generated = workspace.tasks.filter(t => t.origin !== 'manual');
+  if (generated.length > 140) {
+    const keep = new Set(generated.sort((a, b) => Number(a.status === 'done') - Number(b.status === 'done') || b.updatedAt - a.updatedAt).slice(0, 140));
+    workspace.tasks = workspace.tasks.filter(t => t.origin === 'manual' || keep.has(t));
   }
   workspace.updatedAt = Date.now();
   return added;

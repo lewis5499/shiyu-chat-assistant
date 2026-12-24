@@ -183,7 +183,14 @@ export function validateWorkspace(raw: unknown): Workspace {
   if (!raw.messages.every((m: unknown) => isRecord(m)
     && typeof m.id === 'string' && typeof m.chatId === 'string'
     && typeof m.senderName === 'string' && typeof m.type === 'string'
+    && (m.sourceId === undefined || typeof m.sourceId === 'string')
+    && (m.mediaRef === undefined || (typeof m.mediaRef === 'string' && !path.isAbsolute(m.mediaRef) && !m.mediaRef.replaceAll('\\', '/').split('/').includes('..')))
+    && (m.url === undefined || typeof m.url === 'string')
     && typeof m.text === 'string' && finiteNumber(m.timestamp))) invalidWorkspace('消息列表中有无效项目');
+  const chatIds = new Set(raw.chats.map((c: any) => c.id));
+  if (chatIds.size !== raw.chats.length || new Set(raw.messages.map((m: any) => m.id)).size !== raw.messages.length)
+    invalidWorkspace('聊天或消息标识重复');
+  if (raw.messages.some((m: any) => !chatIds.has(m.chatId))) invalidWorkspace('消息引用的聊天不存在');
   for (const key of ['tasks', 'reports', 'digests', 'questions', 'exports'] as const) {
     if (raw[key] !== undefined && !Array.isArray(raw[key])) invalidWorkspace(`${key} 不是列表`);
   }
@@ -195,6 +202,8 @@ export function validateWorkspace(raw: unknown): Workspace {
   if (Array.isArray(raw.tasks)) {
     if (!raw.tasks.every((t: unknown) => isRecord(t) && typeof t.id === 'string' && typeof t.title === 'string'
       && typeof t.detail === 'string' && oneOf(t.status, ['todo', 'doing', 'done', 'blocked'])
+      && (t.dueAt === undefined || finiteNumber(t.dueAt))
+      && (t.owner === undefined || typeof t.owner === 'string') && (t.project === undefined || typeof t.project === 'string')
       && Array.isArray(t.sourceMessageIds) && t.sourceMessageIds.every((id: unknown) => typeof id === 'string'))) invalidWorkspace('待办事项中有无效项目');
   }
   if (Array.isArray(raw.reports) && !raw.reports.every(validReport)) invalidWorkspace('总结报告中有无效项目');
@@ -207,7 +216,7 @@ export function validateWorkspace(raw: unknown): Workspace {
   if (Array.isArray(raw.questions)) {
     if (!raw.questions.every((q: unknown) => isRecord(q)
       && typeof q.id === 'string' && typeof q.question === 'string' && typeof q.answer === 'string'
-      && finiteNumber(q.createdAt) && oneOf(q.engine, ['local', 'deepseek'])
+      && (q.model === undefined || typeof q.model === 'string') && finiteNumber(q.createdAt) && oneOf(q.engine, ['local', 'deepseek'])
       && Array.isArray(q.citedMessageIds) && q.citedMessageIds.every((id: unknown) => typeof id === 'string')
       && stringArray(q.followUps) && isRecord(q.scope)
       && finiteNumber(q.scope.start) && finiteNumber(q.scope.end) && typeof q.scope.label === 'string'
@@ -414,10 +423,10 @@ export class AppStore {
 
   save(): void {
     this.workspace.updatedAt = this.now();
-    this.writeJsonAtomic(this.workspacePath, this.workspace);
+    this.writeJsonAtomic(this.workspacePath, { ...this.workspace, wechatSync: undefined });
     // Keep the automatic backup fresh after every save. The main file is written
     // atomically first; a backup failure must not make a successful save look failed.
-    try { this.writeJsonAtomic(this.workspaceBackupPath, this.workspace); } catch { /* best effort */ }
+    try { this.writeJsonAtomic(this.workspaceBackupPath, { ...this.workspace, wechatSync: undefined }); } catch { /* best effort */ }
   }
 
   private writeJsonAtomic(file: string, value: unknown): void {
@@ -438,10 +447,6 @@ export class AppStore {
     }
   }
 
-  private persistSettings(): void {
-    this.writeJsonAtomic(this.settingsPath, this.settings);
-  }
-
   getPublicSettings(): SettingsPublic {
     const key = this.getApiKey();
     return {
@@ -453,7 +458,7 @@ export class AppStore {
       maskBeforeSend: this.settings.maskBeforeSend,
       hasKey: !!key,
       aiReady: this.settings.provider === 'ollama' || !!key,
-      keyHint: key ? `${key.slice(0, 3)}••••${key.slice(-4)}` : '',
+      keyHint: key ? '••••' + (key.length > 10 ? key.slice(-4) : '') : '',
     };
   }
 
@@ -461,7 +466,7 @@ export class AppStore {
     if (!this.settings.apiKeyEnc) return '';
     try {
       if (this.decryptFn) return this.decryptFn(this.settings.apiKeyEnc);
-      return Buffer.from(this.settings.apiKeyEnc, 'base64').toString('utf8');
+      return '';
     } catch {
       return '';
     }
@@ -477,57 +482,54 @@ export class AppStore {
     apiKey?: string;
     clearKey?: boolean;
   }): SettingsPublic {
-    this.settings.provider = patch.provider === 'ollama' ? 'ollama' : 'deepseek';
-    this.settings.baseUrl = patch.baseUrl.trim() || DEFAULT_SETTINGS.baseUrl;
-    this.settings.model = patch.model.trim() || DEFAULT_SETTINGS.model;
-    this.settings.ollamaBaseUrl = (patch.ollamaBaseUrl || '').trim() || DEFAULT_SETTINGS.ollamaBaseUrl;
-    this.settings.ollamaModel = (patch.ollamaModel || '').trim() || DEFAULT_SETTINGS.ollamaModel;
-    this.settings.maskBeforeSend = !!patch.maskBeforeSend;
+    const next = { ...this.settings };
+    if (next.apiKeyEnc && !patch.clearKey && !patch.apiKey?.trim()
+      && new URL(patch.baseUrl || DEFAULT_SETTINGS.baseUrl).origin !== new URL(next.baseUrl).origin) {
+      throw new Error('更换模型服务地址时，请重新输入对应的 API Key 或先移除旧密钥。');
+    }
+    next.provider = patch.provider === 'ollama' ? 'ollama' : 'deepseek';
+    next.baseUrl = patch.baseUrl.trim() || DEFAULT_SETTINGS.baseUrl;
+    next.model = patch.model.trim() || DEFAULT_SETTINGS.model;
+    next.ollamaBaseUrl = (patch.ollamaBaseUrl || '').trim() || DEFAULT_SETTINGS.ollamaBaseUrl;
+    next.ollamaModel = (patch.ollamaModel || '').trim() || DEFAULT_SETTINGS.ollamaModel;
+    next.maskBeforeSend = !!patch.maskBeforeSend;
     if (patch.clearKey) {
-      delete this.settings.apiKeyEnc;
+      delete next.apiKeyEnc;
     } else if (patch.apiKey && patch.apiKey.trim()) {
       const key = patch.apiKey.trim();
-      this.settings.apiKeyEnc = this.encryptFn
-        ? this.encryptFn(key)
-        : Buffer.from(key, 'utf8').toString('base64');
+      if (!this.encryptFn) throw new Error('系统安全存储不可用。');
+      next.apiKeyEnc = this.encryptFn(key);
     }
-    this.persistSettings();
+    this.writeJsonAtomic(this.settingsPath, next);
+    this.settings = next;
     return this.getPublicSettings();
   }
 
   resetDemo(): Workspace {
-    try {
-      if (fs.existsSync(this.mediaDir)) {
-        for (const entry of fs.readdirSync(this.mediaDir)) {
-          fs.rmSync(path.join(this.mediaDir, entry), { recursive: true, force: true });
-        }
-      }
-    } catch {
-      // Demo recreation below still writes fresh media.
-    }
-    this.workspace = createDemoWorkspace({
+    // Demo media lives in a separate directory. Keep imported files until save succeeds.
+    const next = createDemoWorkspace({
       now: this.now(),
       mediaDir: this.mediaDir,
       demoMediaSourceDir: this.demoMediaSourceDir,
     });
-    this.save();
-    return this.workspace;
+    const result = this.replaceWorkspace(next);
+    this.cleanMedia('demo');
+    return result;
   }
 
   clearAll(): Workspace {
-    this.workspace = emptyWorkspace(this.now());
-    // Remove copied media, but never touch anything outside the media directory.
-    try {
-      if (fs.existsSync(this.mediaDir)) {
-        for (const entry of fs.readdirSync(this.mediaDir)) {
-          fs.rmSync(path.join(this.mediaDir, entry), { recursive: true, force: true });
-        }
-      }
-    } catch {
-      // If cleanup fails, metadata is still cleared.
+    const result = this.replaceWorkspace(emptyWorkspace(this.now()));
+    this.cleanMedia();
+    return result;
+  }
+
+  private cleanMedia(keep?: string): void {
+    if (!fs.existsSync(this.mediaDir)) return;
+    for (const entry of fs.readdirSync(this.mediaDir)) {
+      if (entry === keep) continue;
+      try { fs.rmSync(path.join(this.mediaDir, entry), { recursive: true, force: true }); }
+      catch { /* An open attachment may be locked by another program. */ }
     }
-    this.save();
-    return this.workspace;
   }
 
   replaceWorkspace(ws: Workspace): Workspace {
@@ -545,10 +547,11 @@ export class AppStore {
 
   resolveMediaPath(mediaRef?: string): string | null {
     if (!mediaRef) return null;
-    const normalized = path.normalize(mediaRef).replace(/^(\.\.(?:[\\/]|$))+/, '');
-    const full = path.resolve(this.mediaDir, normalized);
+    if (path.isAbsolute(mediaRef) || mediaRef.replaceAll('\\', '/').split('/').includes('..')) return null;
+    const full = path.resolve(this.mediaDir, mediaRef);
     const root = path.resolve(this.mediaDir);
-    if (full !== root && !full.startsWith(root + path.sep)) return null;
+    if (!full.startsWith(root + path.sep)) return null;
+    if (fs.existsSync(full) && !fs.realpathSync(full).startsWith(fs.realpathSync(root) + path.sep)) return null;
     return full;
   }
 }

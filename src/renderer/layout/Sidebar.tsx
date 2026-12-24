@@ -41,8 +41,11 @@ export default function Sidebar() {
   const derived = useMemo(() => {
     const lastByChat = new Map<string, (typeof workspace.messages)[number]>();
     const countByChat = new Map<string, number>();
+    const grouped = new Map<string, typeof workspace.messages>();
     const pendingByChat = new Map<string, number>();
     for (const m of workspace.messages) {
+      if (!grouped.has(m.chatId)) grouped.set(m.chatId, []);
+      grouped.get(m.chatId)!.push(m);
       const prev = lastByChat.get(m.chatId);
       if (!prev || m.timestamp > prev.timestamp) lastByChat.set(m.chatId, m);
       countByChat.set(m.chatId, (countByChat.get(m.chatId) || 0) + 1);
@@ -51,7 +54,7 @@ export default function Sidebar() {
       const ctx = workspace.contexts[c.id];
       const total = countByChat.get(c.id) || 0;
       if (!ctx?.initialComplete) pendingByChat.set(c.id, total);
-      else pendingByChat.set(c.id, contextDeltaMessages(workspace.messages.filter((m) => m.chatId === c.id), ctx).length);
+      else pendingByChat.set(c.id, contextDeltaMessages(grouped.get(c.id) || [], ctx).length);
     }
     return { lastByChat, countByChat, pendingByChat };
   }, [workspace.messages, workspace.chats, workspace.contexts]);

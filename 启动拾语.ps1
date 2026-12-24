@@ -11,4 +11,4 @@ $env:SHIYU_DATA_DIR = Join-Path $root 'data'
 $env:SHIYU_USER_DATA_DIR = Join-Path $root 'profile'
 Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $env:SHIYU_USER_DATA_DIR | Out-Null
-& $exe '--no-sandbox' '--disable-gpu' "--user-data-dir=$env:SHIYU_USER_DATA_DIR"
+& $exe '--disable-gpu' "--user-data-dir=$env:SHIYU_USER_DATA_DIR"

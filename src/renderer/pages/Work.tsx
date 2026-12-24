@@ -1,19 +1,20 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  ArrowRight,
+  Plus, Pencil,
   CheckCircle2,
   CircleAlert,
   CircleDot,
   Clock3,
-  Filter,
   ListChecks,
   Search,
   Sparkles,
 } from 'lucide-react';
 import { useApp } from '../context';
-import { Avatar, EmptyState, EvidenceChip, StatusPill, cx } from '../components';
+import { Avatar, EmptyState, cx } from '../components';
 import { SelectMenu } from '../controls';
-import { formatDateTime } from '../../shared/periods';
+import { deadline } from '../../shared/tasks';
+import TaskEditor from '../modals/TaskEditor';
+import { toDateKey } from '../../shared/periods';
 import { STATUS_LABEL } from '../../shared/reportFormat';
 import type { Task, TaskStatus } from '../../shared/types';
 
@@ -27,7 +28,14 @@ const COLUMNS: { status: TaskStatus; title: string; icon: typeof CircleDot }[] =
 export default function Work() {
   const { workspace, refresh, toast, openEvidence, navigate } = useApp();
   const [search, setSearch] = useState('');
-  const [project, setProject] = useState('all');
+  const [project, setProject] = useState('');
+  const [due, setDue] = useState('');
+  const [editor, setEditor] = useState<Task | null | undefined>();
+  const [today, setToday] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setToday(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const [showAllDone, setShowAllDone] = useState(false);
   const [updating, setUpdating] = useState<string | null>(null);
 
@@ -35,19 +43,24 @@ export default function Work() {
     () => [...new Set(workspace.tasks.map((t) => t.project).filter(Boolean))] as string[],
     [workspace.tasks],
   );
+  useEffect(() => { if (project && !projects.includes(project)) setProject(''); }, [projects, project]);
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return workspace.tasks.filter((t) => {
-      if (project !== 'all' && t.project !== project) return false;
+      const day = deadline(t, today);
+      if (due === 'open' && t.status === 'done') return false;
+      if (due && due !== 'open' && due !== day) return false;
+      if (project && t.project !== project) return false;
       if (!q) return true;
       return `${t.title} ${t.detail} ${t.owner || ''} ${t.project || ''}`.toLowerCase().includes(q);
-    });
-  }, [workspace.tasks, search, project]);
+    }).sort((a, b) => (a.dueAt ?? Infinity) - (b.dueAt ?? Infinity) || Number(b.priority === 'high') - Number(a.priority === 'high') || b.updatedAt - a.updatedAt);
+  }, [workspace.tasks, search, project, due, today]);
   const byStatus = (status: TaskStatus) => filtered.filter((t) => t.status === status);
   const done = byStatus('done');
   const active = workspace.tasks.filter((t) => t.status !== 'done');
   const blocked = active.filter((t) => t.status === 'blocked');
-  const dueToday = active.filter((t) => t.dueLabel?.includes('今天'));
+  const dueToday = active.filter(t => deadline(t, today) === 'today');
+  const late = active.filter(t => deadline(t, today) === 'overdue');
   const completion = workspace.tasks.length ? Math.round((workspace.tasks.filter((t) => t.status === 'done').length / workspace.tasks.length) * 100) : 0;
 
   async function changeStatus(task: Task, status: TaskStatus) {
@@ -70,6 +83,7 @@ export default function Work() {
         <div>
           <h1>工作进展</h1>
         </div>
+        <button className="btn primary" onClick={() => setEditor(null)}><Plus size={15}/>新建待办</button>
       </div>
 
       <div className="page-body">
@@ -95,12 +109,23 @@ export default function Work() {
           </div>
         </section>
 
+        {workspace.tasks.length > 0 && <div className="sy-filters">
+          <label className="sy-query"><Search size={15}/><input aria-label="搜索待办" placeholder="搜索事项、负责人、项目" value={search} onChange={e => setSearch(e.target.value)}/></label>
+          <select aria-label="筛选项目" value={project} onChange={e => setProject(e.target.value)}><option value="">所有项目</option>{projects.map(p => <option value={p} key={p}>{p}</option>)}</select>
+          <select aria-label="筛选截止日期" value={due} onChange={e => setDue(e.target.value)}>
+            <option value="">全部事项</option><option value="open">未完成</option><option value="overdue">已逾期 · {late.length}</option>
+            <option value="today">今天到期 · {dueToday.length}</option><option value="soon">未来 7 天</option>
+          </select>
+          <button className="btn secondary small" disabled={!project && !search && !due} onClick={() => { setSearch(''); setProject(''); setDue(''); }}>重置</button>
+          <span>共 {filtered.length} 项</span>
+        </div>}
+        {editor !== undefined && <TaskEditor task={editor || undefined} close={() => setEditor(undefined)}/>}
         {workspace.tasks.length === 0 ? (
           <div className="card">
             <EmptyState
               icon={<ListChecks size={24} />}
-              title={workspace.messages.length > 0 ? '还没有待办事项' : '还没有聊天记录'}
-              description={workspace.messages.length > 0 ? '生成周期总结后，聊天里提到的事情、负责人和截止时间会自动整理到这里。' : '从本机微信读取，或导入聊天记录后，就可以生成总结并把答应的事情整理成待办。'}
+              title={workspace.messages.length > 0 ? '还没有待办事项' : '可以直接创建第一条待办'}
+              description={workspace.messages.length > 0 ? '生成周期总结后，聊天里提到的事情、负责人和截止时间会自动整理到这里。' : '导入聊天记录后，就可以生成总结并把答应的事情整理成待办。'}
               action={<button className="btn primary" onClick={() => navigate(workspace.messages.length > 0 ? 'reports' : 'export')}><Sparkles size={15} /> {workspace.messages.length > 0 ? '去生成周期总结' : '去导入聊天记录'}</button>}
             />
           </div>
@@ -124,6 +149,7 @@ export default function Work() {
                       <TaskCard
                         key={task.id}
                         task={task}
+                        onEdit={() => setEditor(task)}
                         updating={updating === task.id}
                         onStatus={(s) => changeStatus(task, s)}
                         onEvidence={openEvidence}
@@ -150,17 +176,21 @@ export default function Work() {
 function TaskCard({
   task,
   updating,
+  onEdit,
   onStatus,
   onEvidence,
   onChat,
 }: {
   task: Task;
   updating: boolean;
+  onEdit: () => void;
   onStatus: (status: TaskStatus) => void;
   onEvidence: (id: string) => void;
   onChat?: () => void;
 }) {
   const { workspace, toast } = useApp();
+  const day = deadline(task);
+  const dueText = day === 'today' ? '今天到期' : task.dueAt ? (day === 'overdue' ? '已逾期 · ' : '') + toDateKey(task.dueAt) : task.dueLabel;
   return (
     <article className={cx('task-card', `task-${task.status}`, updating && 'is-updating')} title={task.detail}>
       <div className="task-card-top">
@@ -177,7 +207,7 @@ function TaskCard({
             {task.owner}
           </span>
         )}
-        {task.dueLabel && <span className={cx('task-due', task.status !== 'done' && task.dueLabel.includes('今天') && 'due-today')}><Clock3 size={11} />{task.dueLabel}</span>}
+        {dueText && <span className={cx('task-due', day === 'today' && 'due-today', day === 'overdue' && 'sy-late')}><Clock3 size={11} />{dueText}</span>}
       </div>
       <div className="task-evidence-row">
         {task.chatId && (
@@ -192,6 +222,7 @@ function TaskCard({
         )}
       </div>
       <div className="task-card-foot">
+        <button className="sy-edit" disabled={updating} onClick={onEdit} aria-label="编辑待办"><Pencil size={12}/>编辑</button>
         <SelectMenu
           variant="inline"
           className="task-status-menu"

@@ -28,6 +28,7 @@ import type {
   QAEntry,
   ReplyRequest,
   SummaryRequest,
+  TaskInput,
   TaskStatus,
   WechatImportRequest,
   Workspace,
@@ -35,6 +36,7 @@ import type {
 } from '../shared/types';
 import { resolvePeriod, startOfDay, toDateKey } from '../shared/periods';
 import { reportToMarkdown } from '../shared/reportFormat';
+import { saveTask } from '../shared/tasks';
 import { AppStore } from './store';
 import {
   generateLocalChatSummaryInWorkspace,
@@ -57,17 +59,11 @@ import { localAnswer, retrieveMessages } from './engine/retrieval';
 import { buildArchive } from './archive';
 import {
   commitParsedImport,
-  parseImportFile,
   ParsedImport,
   previewFromParsed,
 } from './importer';
-import {
-  clearWechatKeyCache,
-  fetchWechatUpdates,
-  listWechatChats,
-  mergeWechatUpdatesIntoWorkspace,
-  prepareWechatLocalImport,
-} from './wechatLocal';
+import { Worker } from 'node:worker_threads';
+import { chatKey, fileSignature, filterExport, verifySelection, type ExportSelection } from './exportFiles';
 import { formatFullDateTime } from '../shared/periods';
 import { generateDeepSeekSelfPortraitInWorkspace } from './selfPortraitAI';
 
@@ -79,22 +75,63 @@ protocol.registerSchemesAsPrivileged([
       secure: true,
       supportFetchAPI: true,
       stream: true,
-      bypassCSP: true,
     },
   },
 ]);
 
-const isDev = !!process.env.VITE_DEV_SERVER_URL;
+const isDev = !app.isPackaged && !!process.env.VITE_DEV_SERVER_URL;
 let mainWindow: BrowserWindow | null = null;
 let store: AppStore;
 let rendererRecoveryAt = 0;
-const pendingImports = new Map<string, {
-  parsed: ParsedImport;
-  filePath: string;
-  createdAt: number;
-  wechat?: { dbDir: string; accountName: string; chatUsernames: string[]; signatures: Record<string, string> };
-}>();
-let wechatImportRunning = false;
+type PreviewSession = { parsed: ParsedImport; selection: ExportSelection; createdAt: number };
+const pendingImports = new Map<string, PreviewSession>();
+let batchSession: (PreviewSession & { id: string }) | undefined;
+let watcher: { selection: ExportSelection; selfSenderId: string } | undefined;
+let sessionEpoch = 0;
+
+function expirePreview(token: string) {
+  setTimeout(() => {
+    pendingImports.delete(token);
+    if (batchSession?.id === token) batchSession = undefined;
+  }, 30 * 60_000).unref();
+}
+
+async function chooseExports(batch: boolean): Promise<ExportSelection | undefined> {
+  const extensions = ['json', 'jsonl', 'ndjson', 'csv', 'tsv', 'txt', 'log', 'md', 'html', 'htm'];
+  if (!batch) extensions.push('zip');
+  const testFile = process.env.SHIYU_TEST_IMPORT_FILE;
+  const result = testFile && process.env.SHIYU_DATA_DIR
+    ? { canceled: false, filePaths: batch ? testFile.split(path.delimiter) : [testFile] }
+    : await dialog.showOpenDialog(mainWindow!, {
+      title: batch ? '选择一个或多个聊天导出文件' : '选择聊天记录或拾语归档',
+      properties: batch ? ['openFile', 'multiSelections'] : ['openFile'],
+      filters: [{ name: '聊天记录', extensions }],
+    });
+  if (result.canceled || !result.filePaths.length) return;
+  const files = [...new Set(result.filePaths)];
+  return { files, signature: fileSignature(files) };
+}
+
+function readExports(selection: ExportSelection, batch: boolean): Promise<ParsedImport> {
+  return new Promise((resolve, reject) => {
+    const workerPath = app.isPackaged
+      ? path.join(process.resourcesPath, 'app.asar.unpacked', 'dist-electron', 'importWorker.cjs')
+      : path.join(__dirname, 'importWorker.cjs');
+    const worker = new Worker(workerPath, {
+      workerData: { selection, batch, selfName: store.getWorkspace().selfName },
+    });
+    worker.once('message', ({ parsed, error }) => error ? reject(new Error(error)) : resolve(parsed));
+    worker.once('error', reject);
+    worker.once('exit', () => reject(new Error('解析进程提前结束，建议拆分文件后重试。')));
+  });
+}
+
+function forgetSelections() {
+  watcher = undefined;
+  batchSession = undefined;
+  pendingImports.clear();
+  sessionEpoch++;
+}
 
 // Keep Electron's Chromium profile in an ASCII path. In addition to being stable across
 // Windows locales, this avoids separating profiles when productName contains CJK text.
@@ -167,7 +204,7 @@ function copyImportMediaToLive(stagingDir: string, mediaDir: string): string[] {
     for (const rel of listFilesRecursive(stagingDir)) {
       const target = path.join(mediaDir, rel);
       fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.copyFileSync(path.join(stagingDir, rel), target);
+      fs.copyFileSync(path.join(stagingDir, rel), target, fs.constants.COPYFILE_EXCL);
       copied.push(target);
     }
   } catch (error) {
@@ -209,10 +246,11 @@ function cleanupUnreferencedMedia(workspace: Workspace, mediaDir: string): void 
 
 function registerHandler(channel: string, handler: (...args: any[]) => unknown | Promise<unknown>): void {
   ipcMain.handle(channel, async (_event, ...args) => {
+    if (_event.sender !== mainWindow?.webContents || _event.senderFrame !== _event.sender.mainFrame) throw new Error('仅允许主窗口操作。');
     try {
       return await handler(...args);
     } catch (error) {
-      console.error(`[ipc:${channel}]`, error);
+      console.error(`[ipc:${channel}] 操作失败`);
       throw new Error(errorMessage(error));
     }
   });
@@ -289,7 +327,7 @@ function registerIpc(): void {
   registerHandler('workspace:get', () => store.getWorkspace());
 
   registerWorkspaceHandler('summary:generate', async (req: SummaryRequest) => {
-    const ws = store.getWorkspace();
+    const ws = structuredClone(store.getWorkspace());
     const now = Date.now();
     const period = getPeriodFromRequest(req);
     const scopeKey = req.scopeKey || 'all';
@@ -300,16 +338,13 @@ function registerIpc(): void {
     } else {
       result = generateLocalSummaryInWorkspace(ws, period, scopeKey, { force: req.force, now });
     }
-    if (store.getWorkspace() !== ws) {
-      throw new Error('等待结果期间聊天数据发生了变化，这次总结没有保存，请重新生成。');
-    }
     if (!result.reused) syncContextsAfterReport(ws, period, scopeKey, now);
-    store.save();
+    store.replaceWorkspace(ws);
     return result;
   });
 
   registerWorkspaceHandler('chat:summarize', async (req: ChatSummaryRequest) => {
-    const ws = store.getWorkspace();
+    const ws = structuredClone(store.getWorkspace());
     const now = Date.now();
     const config = aiConfig();
     const result = config
@@ -322,70 +357,67 @@ function registerIpc(): void {
           },
         })
       : generateLocalChatSummaryInWorkspace(ws, req.chatId, { now });
-    if (store.getWorkspace() !== ws) {
-      throw new Error('等待结果期间聊天数据发生了变化，这次聊天总结没有保存，请重新生成。');
-    }
-    if (!result.unchanged) store.save();
+    if (!result.unchanged) store.replaceWorkspace(ws);
     return result;
   });
 
   registerWorkspaceHandler('chat:correct-summary', async (req: ChatCorrectionChatRequest) => {
-    const ws = store.getWorkspace();
+    const ws = structuredClone(store.getWorkspace());
     const config = aiConfig();
     if (!config) throw new Error('纠偏对话需要先配置 DeepSeek API Key。');
     const result = await correctDeepSeekChatSummaryInWorkspace(ws, req.chatId, req.message, config, { now: Date.now() });
-    if (store.getWorkspace() !== ws) {
-      throw new Error('等待纠偏期间聊天数据发生了变化，这次纠偏没有保存，请重新发送反馈。');
-    }
-    store.save();
+    store.replaceWorkspace(ws);
     return { workspace: store.getWorkspace(), digest: result.digest, context: result.context, reply: result.reply };
   });
 
   registerWorkspaceHandler('chat:generate-memory-map', async (req: ChatMemoryMapRequest) => {
-    const ws = store.getWorkspace();
+    const ws = structuredClone(store.getWorkspace());
     const config = aiConfig();
     if (!config) throw new Error('生成记忆导图需要先配置 DeepSeek API Key。');
     await generateDeepSeekChatMemoryMapInWorkspace(ws, req.chatId, config, { now: Date.now() });
-    if (store.getWorkspace() !== ws) {
-      throw new Error('等待导图期间聊天数据发生了变化，这次导图没有保存，请重新生成。');
-    }
-    store.save();
+    store.replaceWorkspace(ws);
     return store.getWorkspace();
   });
 
   registerWorkspaceHandler('chat:expand-memory-map-node', async (req: ChatMemoryMapExpandRequest) => {
-    const ws = store.getWorkspace();
+    const ws = structuredClone(store.getWorkspace());
     const config = aiConfig();
     if (!config) throw new Error('展开导图节点需要先配置 DeepSeek API Key。');
     await expandDeepSeekChatMemoryMapNodeInWorkspace(ws, req.chatId, req.nodeId, config, { now: Date.now() });
-    if (store.getWorkspace() !== ws) {
-      throw new Error('等待展开期间聊天数据发生了变化，这次展开没有保存，请重试。');
-    }
-    store.save();
+    store.replaceWorkspace(ws);
     return store.getWorkspace();
   });
 
   registerWorkspaceHandler('growth:generate-portrait', async () => {
-    const ws = store.getWorkspace();
+    const ws = structuredClone(store.getWorkspace());
     const config = aiConfig();
     if (!config) throw new Error('生成自我画像需要先配置 DeepSeek API Key，或切换为本机 Ollama。');
     await generateDeepSeekSelfPortraitInWorkspace(ws, config, { now: Date.now() });
-    if (store.getWorkspace() !== ws) {
-      throw new Error('等待期间聊天数据发生了变化，这次自我画像没有保存，请重新生成。');
-    }
-    store.save();
+    store.replaceWorkspace(ws);
     return store.getWorkspace();
   });
 
+  registerWorkspaceHandler('ask:remove', (id: string) => {
+    const ws = structuredClone(store.getWorkspace());
+    ws.questions = ws.questions.filter(q => q.id !== id);
+    return store.replaceWorkspace(ws);
+  });
+
   registerWorkspaceHandler('ask:send', async (req: AskRequest) => {
-    const ws = store.getWorkspace();
+    if (!req.question?.trim() || req.question.length > 4000) throw new Error('提问内容请控制在 1 至 4000 个字符。');
+    if (!Number.isFinite(req.start) || !Number.isFinite(req.end) || req.start >= req.end) throw new Error('提问日期范围无效。');
+    const ws = structuredClone(store.getWorkspace());
     const now = Date.now();
     const scope = { start: req.start, end: req.end, chatIds: req.chatIds };
     const retrieval = retrieveMessages(ws.messages, req.question, scope, ws.chats, 14);
-    const config = aiConfig();
+    const config = req.localOnly ? null : aiConfig();
     let entry: QAEntry;
     if (config && retrieval.sources.length > 0 && !retrieval.fallback) {
       entry = await askDeepSeek(ws, req, retrieval, config, now);
+      if (entry.engine === 'deepseek') {
+        entry.provider = config.provider ?? 'deepseek';
+        entry.model = config.model;
+      }
     } else {
       const ans = localAnswer(req.question, retrieval, ws.messages, req.scopeLabel, req.scopeLabel, ws.chats);
       entry = {
@@ -400,13 +432,10 @@ function registerIpc(): void {
         retrievalCount: retrieval.matchedCount,
       };
     }
-    if (store.getWorkspace() !== ws) {
-      throw new Error('等待回答期间聊天数据发生了变化，这次提问没有保存，请重新提问。');
-    }
     ws.questions.push(entry);
     if (ws.questions.length > 60) ws.questions = ws.questions.slice(-60);
     ws.updatedAt = now;
-    store.save();
+    store.replaceWorkspace(ws);
     return entry;
   });
 
@@ -414,22 +443,37 @@ function registerIpc(): void {
     return suggestRepliesDeepSeek(store.getWorkspace(), req, aiConfig(), Date.now());
   });
 
-  registerHandler('task:update', async (req: { id: string; status: TaskStatus }) => {
-    const ws = store.getWorkspace();
+  registerWorkspaceHandler('task:save', (req: TaskInput) => {
+    const ws = structuredClone(store.getWorkspace());
+    saveTask(ws, req, 'task_' + randomUUID());
+    return store.replaceWorkspace(ws);
+  });
+
+  registerWorkspaceHandler('task:remove', (req: { id: string; updatedAt: number }) => {
+    const ws = structuredClone(store.getWorkspace());
+    const idx = ws.tasks.findIndex(t => t.id === req.id && t.updatedAt === req.updatedAt);
+    if (idx < 0) throw new Error('待办已变更或删除，请重新打开。');
+    ws.tasks.splice(idx, 1);
+    return store.replaceWorkspace(ws);
+  });
+
+  registerWorkspaceHandler('task:update', async (req: { id: string; status: TaskStatus }) => {
+    const ws = structuredClone(store.getWorkspace());
     const task = ws.tasks.find((t) => t.id === req.id);
     if (!task) throw new Error('找不到这条工作事项。');
     if (!['todo', 'doing', 'done', 'blocked'].includes(req.status)) throw new Error('无效的状态。');
+    task.origin = 'manual';
     task.status = req.status;
     task.updatedAt = Date.now();
     ws.updatedAt = Date.now();
-    store.save();
+    store.replaceWorkspace(ws);
     return ws;
   });
 
-  registerHandler('archive:create', async (opts: ArchiveOptions) => {
+  registerWorkspaceHandler('archive:create', async (opts: ArchiveOptions) => {
     const stamp = new Date();
     const stampStr = `${stamp.getFullYear()}${String(stamp.getMonth() + 1).padStart(2, '0')}${String(stamp.getDate()).padStart(2, '0')}_${String(stamp.getHours()).padStart(2, '0')}${String(stamp.getMinutes()).padStart(2, '0')}`;
-    const defaultName = opts.defaultFileName || `拾语归档_${stampStr}.zip`;
+    const defaultName = path.basename(opts.defaultFileName || '').replace(/[<>:"|?*]/g, '_') || `拾语归档_${stampStr}.zip`;
     let outputPath: string;
     if (process.env.SHIYU_TEST_SAVE_DIR) {
       fs.mkdirSync(process.env.SHIYU_TEST_SAVE_DIR, { recursive: true });
@@ -443,11 +487,11 @@ function registerIpc(): void {
       if (res.canceled || !res.filePath) return { canceled: true };
       outputPath = res.filePath.toLowerCase().endsWith('.zip') ? res.filePath : `${res.filePath}.zip`;
     }
-    const current = store.getWorkspace();
+    const current = structuredClone(store.getWorkspace());
     const record = buildArchive(current, store.mediaDir, opts, outputPath);
     current.exports.unshift(record);
     if (current.exports.length > 30) current.exports = current.exports.slice(0, 30);
-    store.save();
+    store.replaceWorkspace(current);
     return { canceled: false, record };
   });
 
@@ -495,78 +539,39 @@ function registerIpc(): void {
   registerHandler('media:open', async (mediaRef: string) => {
     const full = store.resolveMediaPath(mediaRef);
     if (!full || !fs.existsSync(full)) throw new Error('本机没有找到这个附件文件。');
+    if (!fs.statSync(full).isFile() || !/\.(?:pdf|png|jpe?g|gif|webp|bmp|mp3|m4a|wav|ogg|mp4|mov|txt|docx|xlsx|pptx)$/i.test(full)) {
+      shell.showItemInFolder(full);
+      return;
+    }
     const err = await shell.openPath(full);
     if (err) throw new Error(`无法打开附件：${err}`);
   });
 
   registerHandler('import:pick', async (source?: 'file' | 'wechat', options?: WechatImportRequest) => {
+    const epoch = sessionEpoch;
+    let selection: ExportSelection;
+    let parsed: ParsedImport;
     if (source === 'wechat') {
-      if (wechatImportRunning) throw new Error('正在读取本机微信数据库，请稍等片刻。');
-      wechatImportRunning = true;
-      try {
-        const days = Math.max(1, Math.min(3650, Number(process.env.SHIYU_WECHAT_DAYS) || 30));
-        let startMs: number | undefined;
-        let endMs: number | undefined;
-        let chatUsernames: string[] | undefined;
-        if (options && typeof options === 'object') {
-          if (options.startMs !== undefined) {
-            if (!Number.isFinite(options.startMs) || options.startMs < 0) throw new Error('开始时间不正确，请重新选择。');
-            startMs = options.startMs;
-          }
-          if (options.endMs !== undefined) {
-            if (!Number.isFinite(options.endMs) || options.endMs < 0) throw new Error('结束时间不正确，请重新选择。');
-            endMs = options.endMs;
-          }
-          if (startMs !== undefined && endMs !== undefined && startMs > endMs) throw new Error('开始时间不能晚于结束时间。');
-          if (options.chatUsernames !== undefined) {
-            if (!Array.isArray(options.chatUsernames) || options.chatUsernames.some((name) => typeof name !== 'string')) throw new Error('聊天选择不正确，请重新选择。');
-            if (options.chatUsernames.length === 0) throw new Error('请至少选择一个聊天。');
-            chatUsernames = [...new Set(options.chatUsernames)];
-          }
-        }
-        const prepared = await prepareWechatLocalImport(store.getWorkspace(), { days, startMs, endMs, chatUsernames });
-        const token = randomUUID();
-        pendingImports.set(token, {
-          parsed: prepared.parsed,
-          filePath: '',
-          createdAt: Date.now(),
-          wechat: {
-            dbDir: prepared.dbDir,
-            accountName: prepared.accountName,
-            chatUsernames: prepared.parsed.chats.map((chat) => chat.sourceUsername).filter((name): name is string => !!name),
-            signatures: prepared.signatures,
-          },
-        });
-        for (const [key, value] of pendingImports) if (Date.now() - value.createdAt > 30 * 60_000) pendingImports.delete(key);
-        const preview = previewFromParsed(prepared.parsed, store.getWorkspace(), token);
-        preview.sourceKind = 'wechat-local';
-        return { canceled: false, preview };
-      } finally {
-        wechatImportRunning = false;
-      }
-    }
-    let filePath: string | undefined;
-    if (process.env.SHIYU_TEST_IMPORT_FILE) {
-      filePath = process.env.SHIYU_TEST_IMPORT_FILE;
+      const session = batchSession;
+      if (!session || !options || session.id !== options.selectionId) throw new Error('批量选择已过期，请重新选择文件。');
+      selection = { ...session.selection, options };
+      verifySelection(selection);
+      parsed = filterExport(session.parsed, options);
+      batchSession = undefined;
     } else {
-      const res = await dialog.showOpenDialog(mainWindow!, {
-        title: '选择聊天记录文件',
-        properties: ['openFile'],
-        filters: [
-          { name: '聊天记录（拾语归档 / JSON / TXT / CSV / HTML）', extensions: ['zip', 'json', 'jsonl', 'ndjson', 'txt', 'csv', 'html', 'htm'] },
-          { name: '所有文件', extensions: ['*'] },
-        ],
-      });
-      if (res.canceled || !res.filePaths[0]) return { canceled: true };
-      filePath = res.filePaths[0];
+      const selected = await chooseExports(false);
+      if (!selected) return { canceled: true };
+      selection = selected;
+      parsed = await readExports(selection, false);
     }
-    if (!filePath) return { canceled: true };
-    const { parsed } = parseImportFile(filePath, store.getWorkspace());
+    if (epoch !== sessionEpoch) throw new Error('工作区已切换，请重新选择文件。');
     const token = randomUUID();
-    pendingImports.set(token, { parsed, filePath, createdAt: Date.now() });
-    // Drop previews older than 30 minutes.
-    for (const [key, value] of pendingImports) if (Date.now() - value.createdAt > 30 * 60_000) pendingImports.delete(key);
-    return { canceled: false, preview: previewFromParsed(parsed, store.getWorkspace(), token) };
+    pendingImports.clear();
+    pendingImports.set(token, { parsed, selection, createdAt: Date.now() });
+    expirePreview(token);
+    const preview = previewFromParsed(parsed, store.getWorkspace(), token);
+    preview.watchable = !parsed.isShiyuArchive && selection.options?.endMs === undefined;
+    return { canceled: false, preview };
   });
 
   registerWorkspaceHandler('import:commit', async (req: ImportCommitRequest) => {
@@ -578,8 +583,18 @@ function registerIpc(): void {
     }
     if (!req.selfSenderId) throw new Error('请选择“哪一位是你”，以便正确区分本人发言。');
     const senderExists = pending.parsed.chats.some((chat) => chat.messages.some((m) => m.senderId === req.selfSenderId));
-    const knownWechatSelf = pending.parsed.sourceKind === 'wechat-local' && pending.parsed.suggestedSelfId === req.selfSenderId;
-    if (!senderExists && !knownWechatSelf) throw new Error('你在预览中选择的本人身份不在这个文件里，请重新选择文件。');
+    verifySelection(pending.selection);
+    const ws = store.getWorkspace();
+    const disposableDemo = ws.demo && !ws.tasks.some(t => t.origin === 'manual');
+    if (req.replaceDemo && !disposableDemo && (ws.messages.length || ws.tasks.length || ws.reports.length || ws.questions.length) && req.confirmReplace !== true) {
+      throw new Error('替换会清除原记录、报告和待办，请先确认。');
+    }
+    if (!senderExists && req.selfSenderId !== '__none__' && req.selfSenderId !== '__marked__') {
+      throw new Error('本人身份不在文件中，请重新选择。');
+    }
+    if (req.watchFile && (pending.parsed.isShiyuArchive || pending.selection.options?.endMs !== undefined)) {
+      throw new Error('只能跟踪未设置结束时间的普通导出文件。');
+    }
     const now = Date.now();
     const response = (result: ReturnType<typeof commitParsedImport>) => ({
       importedMessages: result.importedMessages,
@@ -597,33 +612,28 @@ function registerIpc(): void {
     let result: ReturnType<typeof commitParsedImport> | undefined;
     try {
       const draft = structuredClone(store.getWorkspace());
-      const previousSync = draft.wechatSync;
       result = commitParsedImport(draft, stagingMediaDir, pending.parsed, {
         selfSenderId: req.selfSenderId,
         replaceDemo: req.replaceDemo,
+        category: req.category,
         now,
       });
-      if (pending.wechat) {
-        const selected = pending.wechat.chatUsernames;
-        const reuse = !req.replaceDemo && previousSync?.enabled && previousSync.dbDir === pending.wechat.dbDir;
+      if (req.watchFile) {
         result.workspace.wechatSync = {
-          enabled: true,
-          dbDir: pending.wechat.dbDir,
-          accountName: pending.wechat.accountName,
-          chatUsernames: [...new Set([...(reuse ? previousSync!.chatUsernames : []), ...selected])],
-          cursorMs: reuse ? previousSync!.cursorMs : now - 120_000,
-          lastSyncAt: now,
-          signatures: pending.wechat.signatures,
+          enabled: true, dbDir: 'session', accountName: pending.parsed.fileName,
+          chatUsernames: pending.parsed.chats.map(chatKey), cursorMs: pending.selection.options?.startMs || 0, lastSyncAt: now,
         };
-      } else if (req.replaceDemo) {
-        delete result.workspace.wechatSync;
       }
       copiedTargets = copyImportMediaToLive(stagingMediaDir, store.mediaDir);
       store.replaceWorkspace(result.workspace);
       if (req.replaceDemo) {
         try { cleanupUnreferencedMedia(store.getWorkspace(), store.mediaDir); } catch { /* old files can be cleaned later */ }
       }
-      restartWechatAutoSync();
+      if (req.replaceDemo) forgetSelections();
+      if (req.watchFile) watcher = {
+        selection: { ...pending.selection, options: { ...pending.selection.options, chatUsernames: pending.parsed.chats.map(chatKey) } },
+        selfSenderId: req.selfSenderId,
+      };
     } catch (error) {
       for (const target of copiedTargets) { try { fs.rmSync(target, { force: true }); } catch { /* best effort */ } }
       throw error;
@@ -636,6 +646,7 @@ function registerIpc(): void {
 
   registerHandler('import:cancel', async (req: { token: string }) => {
     pendingImports.delete(req.token);
+    if (batchSession?.id === req.token) batchSession = undefined;
   });
 
   registerHandler('settings:save', async (req: {
@@ -656,6 +667,10 @@ function registerIpc(): void {
       if (!/^https?:\/\//i.test(req.baseUrl.trim())) throw new Error('Base URL 需要以 https:// 或 http:// 开头。');
       if (!req.model.trim()) throw new Error('请填写模型名称。');
     }
+    const url = new URL(provider === 'ollama' ? req.ollamaBaseUrl! : req.baseUrl);
+    if (url.username || url.password || url.search || url.hash) throw new Error('服务地址不能包含账号、密码、查询参数或锚点。');
+    if (provider === 'deepseek' && url.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
+      throw new Error('远程 API 地址请使用 HTTPS，防止密钥和聊天明文传输。');
     const settings = store.updateSettings({ ...req, provider });
     return { settings, ok: true, message: '设置已保存到本机。' };
   });
@@ -677,35 +692,52 @@ function registerIpc(): void {
     return fetchOllamaModels(url);
   });
 
-  registerHandler('workspace:reset-demo', () => {
+  registerWorkspaceHandler('workspace:reset-demo', () => {
     const ws = store.resetDemo();
-    store.save();
-    restartWechatAutoSync();
+    forgetSelections();
     return ws;
   });
 
-  registerHandler('workspace:clear', () => {
+  registerWorkspaceHandler('workspace:clear', () => {
     const ws = store.clearAll();
-    restartWechatAutoSync();
+    forgetSelections();
     return ws;
   });
 
   registerHandler('wechat:list-chats', async () => {
-    if (wechatImportRunning) throw new Error('正在读取微信数据库，请稍等片刻。');
-    return listWechatChats();
+    const epoch = sessionEpoch;
+    batchSession = undefined;
+    const selection = await chooseExports(true);
+    if (!selection) return null;
+    const parsed = await readExports(selection, true);
+    if (epoch !== sessionEpoch) throw new Error('工作区已切换，请重新选择。');
+    const id = randomUUID();
+    batchSession = { id, parsed, selection, createdAt: Date.now() };
+    expirePreview(id);
+    return {
+      selectionId: id, accountName: parsed.fileName,
+      chats: parsed.chats.map(c => ({
+        name: c.name, username: chatKey(c), sourceLabel: c.sourceUsername,
+        kind: c.kind, count: c.messages.length, start: c.messages[0].timestamp, end: c.messages.at(-1)!.timestamp,
+      })),
+    };
   });
 
-  registerWorkspaceHandler('wechat:set-sync', async (enabled: boolean) => {
-    const ws = store.getWorkspace();
-    if (!ws.wechatSync) throw new Error('还没有导入过本机微信记录，无法开启自动同步。');
+  registerWorkspaceHandler('wechat:set-sync', (enabled: boolean) => {
+    const ws = structuredClone(store.getWorkspace());
+    if (!watcher || !ws.wechatSync) throw new Error('请重新选择导出文件并勾选跟踪。');
     ws.wechatSync.enabled = !!enabled;
-    if (enabled) ws.wechatSync.lastError = undefined;
-    store.save();
-    restartWechatAutoSync();
-    return ws;
+    delete ws.wechatSync.lastError;
+    return store.replaceWorkspace(ws);
   });
 
-  registerHandler('workspace:backup', async () => {
+  registerWorkspaceHandler('exports:refresh', async () => {
+    if (!watcher) throw new Error('请先选择文件并勾选跟踪。');
+    const added = await refreshExports(true);
+    return { added, workspace: store.getWorkspace() };
+  });
+
+  registerWorkspaceHandler('workspace:backup', async () => {
     const d = new Date();
     const name = `拾语工作区备份_${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.json`;
     const res = await dialog.showSaveDialog(mainWindow!, {
@@ -718,13 +750,13 @@ function registerIpc(): void {
       kind: 'shiyu-workspace-backup',
       version: 1,
       exportedAt: Date.now(),
-      workspace: store.getWorkspace(),
+      workspace: { ...store.getWorkspace(), wechatSync: undefined },
     };
     fs.writeFileSync(res.filePath, JSON.stringify(backup), 'utf8');
     return { canceled: false, path: res.filePath };
   });
 
-  registerHandler('workspace:restore-backup', async () => {
+  registerWorkspaceHandler('workspace:restore-backup', async () => {
     const res = await dialog.showOpenDialog(mainWindow!, {
       title: '选择拾语工作区备份',
       properties: ['openFile'],
@@ -741,8 +773,9 @@ function registerIpc(): void {
       throw new Error('这不是拾语工作区备份文件。若要导入聊天记录，请到「导出与导入」选择导入。');
     }
     try {
+      delete backup.workspace.wechatSync;
       const ws = store.replaceWorkspace(backup.workspace);
-      restartWechatAutoSync();
+      forgetSelections();
       return { canceled: false, workspace: ws };
     } catch {
       throw new Error('这个备份文件里的聊天数据不完整，无法恢复。当前数据没有改变，请换一个备份文件。');
@@ -784,131 +817,53 @@ function registerIpc(): void {
   });
 }
 
-/* ---------- WeChat incremental auto-sync ---------- */
+// Only the current session holds user-chosen paths. A backup can never authorize reads.
+let exportTimer: NodeJS.Timeout | undefined;
+let checkPending = false;
 
-const WECHAT_SYNC_INTERVAL_MS = 5000;
-const WECHAT_SYNC_ERROR_DELAY_MS = 15000;
-let wechatSyncTimer: NodeJS.Timeout | null = null;
-let wechatSyncRunning = false;
-let wechatSyncEpoch = 0;
+async function refreshExports(force: boolean): Promise<number> {
+  const current = watcher;
+  const initial = store.getWorkspace();
+  if (!current || !initial.wechatSync || (!force && !initial.wechatSync.enabled)) return 0;
+  const signature = fileSignature(current.selection.files);
+  if (!force && current.selection.signature === signature && !initial.wechatSync.lastError) return 0;
+  const selection = { ...current.selection, signature };
+  const parsed = await readExports(selection, true);
+  if (watcher !== current) return 0;
+  const draft = structuredClone(initial);
+  const result = commitParsedImport(draft, store.mediaDir, parsed, { selfSenderId: current.selfSenderId });
+  draft.wechatSync!.lastSyncAt = Date.now();
+  delete draft.wechatSync!.lastError;
+  store.replaceWorkspace(draft);
+  current.selection = selection;
+  notifyWorkspaceChanged(result.importedMessages);
+  return result.importedMessages;
+}
 
-function notifyWorkspaceChanged(added: number): void {
+function notifyWorkspaceChanged(added: number) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   try {
-    mainWindow.webContents.send('workspace:changed', {
-      workspace: store.getWorkspace(),
-      source: 'wechat-sync',
-      added,
-      at: Date.now(),
-    });
-  } catch { /* window may be navigating */ }
+    mainWindow.webContents.send('workspace:changed', { workspace: store.getWorkspace(), source: 'wechat-sync', added, at: Date.now() });
+  } catch { /* window closed */ }
 }
 
-function stopWechatAutoSync(): void {
-  wechatSyncEpoch += 1;
-  if (wechatSyncTimer) {
-    clearTimeout(wechatSyncTimer);
-    wechatSyncTimer = null;
-  }
-}
-
-function scheduleWechatAutoSync(delay: number, epoch: number): void {
-  if (epoch !== wechatSyncEpoch) return;
-  if (wechatSyncTimer) clearTimeout(wechatSyncTimer);
-  wechatSyncTimer = setTimeout(() => {
-    wechatSyncTimer = null;
-    void runWechatAutoSyncTick(epoch);
-  }, delay);
-}
-
-/** Start (or restart) polling based on the current workspace sync configuration. */
-function restartWechatAutoSync(): void {
-  stopWechatAutoSync();
-  const ws = store.getWorkspace();
-  const sync = ws.wechatSync;
-  if (!sync?.enabled || sync.chatUsernames.length === 0) return;
-  if (!ws.chats.some((chat) => chat.sourceUsername)) return;
-  const epoch = wechatSyncEpoch;
-  scheduleWechatAutoSync(3500, epoch);
-}
-
-async function runWechatAutoSyncTick(epoch: number): Promise<void> {
-  if (epoch !== wechatSyncEpoch) return;
-  if (wechatSyncRunning) {
-    scheduleWechatAutoSync(2000, epoch);
-    return;
-  }
-  const initial = store.getWorkspace().wechatSync;
-  if (!initial?.enabled || initial.chatUsernames.length === 0) return;
-  wechatSyncRunning = true;
-  let delay = WECHAT_SYNC_INTERVAL_MS;
-  try {
-    await enqueueWorkspaceTask(async () => {
-      if (epoch !== wechatSyncEpoch) return;
-      const ws = store.getWorkspace();
-      const sync = ws.wechatSync;
-      if (!sync?.enabled) return;
-      let result;
-      try {
-        result = await fetchWechatUpdates({
-          dbDir: sync.dbDir,
-          accountName: sync.accountName,
-          chatUsernames: sync.chatUsernames,
-          cursorMs: sync.cursorMs,
-          signatures: sync.signatures,
-        });
-      } catch (error) {
-        // Keys are cached in memory; a failed read (WeChat restart/moved data)
-        // should force a fresh extraction on the next attempt.
-        clearWechatKeyCache();
-        throw error;
-      }
-      if (epoch !== wechatSyncEpoch) return;
-      const latest = store.getWorkspace();
-      const live = latest.wechatSync;
-      if (!live || !live.enabled || live.dbDir !== sync.dbDir) return;
-      live.signatures = result.signatures;
-      live.cursorMs = Math.max(live.cursorMs, result.cursorMs);
-      const parsed = result.parsed;
-      let added = 0;
-      if (parsed && result.messageCount > 0) {
-        added = mergeWechatUpdatesIntoWorkspace(latest, parsed.chats).added;
-      }
-      if (parsed) {
-        // Parsing succeeded; clear an old failure and persist the new snapshot.
-        if (added > 0) {
-          live.lastSyncAt = Date.now();
-          live.lastError = undefined;
-          store.save();
-          notifyWorkspaceChanged(added);
-        } else if (live.lastError) {
-          live.lastError = undefined;
-          store.save();
-          notifyWorkspaceChanged(0);
-        } else if (result.signatures !== sync.signatures || result.parsed) {
-          // Keep the new cursor/signatures in memory; the next real message
-          // will persist them together with its data.
-          live.cursorMs = Math.max(live.cursorMs, result.cursorMs);
-        }
-      }
-    });
-  } catch (error) {
-    delay = WECHAT_SYNC_ERROR_DELAY_MS;
-    await enqueueWorkspaceTask(async () => {
-      const ws = store.getWorkspace();
-      const sync = ws.wechatSync;
-      if (!sync?.enabled || epoch !== wechatSyncEpoch) return;
-      const message = errorMessage(error).slice(0, 240);
-      if (sync.lastError !== message) {
-        sync.lastError = message;
-        store.save();
-        notifyWorkspaceChanged(0);
-      }
-    }).catch(() => { /* best effort */ });
-  } finally {
-    wechatSyncRunning = false;
-    if (epoch === wechatSyncEpoch) scheduleWechatAutoSync(delay, epoch);
-  }
+function checkExports() {
+  if (checkPending || !watcher || !store.getWorkspace().wechatSync?.enabled) return;
+  checkPending = true;
+  void enqueueWorkspaceTask(async () => {
+    try {
+      await refreshExports(false);
+    } catch (error) {
+      const draft = structuredClone(store.getWorkspace());
+      const sync = draft.wechatSync;
+      if (!sync || !watcher) return;
+      const message = errorMessage(error);
+      if (sync.lastError === message) return;
+      sync.lastError = message;
+      store.replaceWorkspace(draft);
+      notifyWorkspaceChanged(0);
+    }
+  }).catch(() => console.warn('文件更新未保存')).finally(() => { checkPending = false; });
 }
 
 /* ---------- System tray ---------- */
@@ -994,7 +949,7 @@ function createWindow(): void {
   win.on('minimize', () => {
     // Electron's minimize event cannot be cancelled; once it fires, hide the
     // window and remove its taskbar button so it lives in the tray instead.
-    // The window (and WeChat auto-sync) stays alive; reopen from tray or by
+    // The window (and export tracking) stays alive; reopen from tray or by
     // launching 拾语 a second time.
     hideMainWindowToTray();
   });
@@ -1006,7 +961,7 @@ function createWindow(): void {
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (event, url) => {
-    if (url.startsWith('http://127.0.0.1') || url.startsWith('file:')) return;
+    if (isDev && new URL(url).origin === new URL(process.env.VITE_DEV_SERVER_URL!).origin) return;
     event.preventDefault();
   });
   win.webContents.on('render-process-gone', (_event, details) => {
@@ -1093,20 +1048,21 @@ app.whenReady().then(() => {
       if (safeStorage.isEncryptionAvailable()) {
         return safeStorage.encryptString(plain).toString('base64');
       }
-      return Buffer.from(plain, 'utf8').toString('base64');
+      throw new Error('系统安全存储不可用，无法保存密钥。');
     },
     decrypt: (enc) => {
       const buf = Buffer.from(enc, 'base64');
       if (safeStorage.isEncryptionAvailable()) return safeStorage.decryptString(buf);
-      return buf.toString('utf8');
+      throw new Error('系统安全存储不可用。');
     },
   });
   store.init();
+  delete store.getWorkspace().wechatSync;
   setupProtocol();
   registerIpc();
   createWindow();
   createTray();
-  restartWechatAutoSync();
+  exportTimer = setInterval(checkExports, 10_000);
 
   app.on('activate', () => {
     showMainWindow();
@@ -1126,7 +1082,8 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
   isQuitting = true;
-  stopWechatAutoSync();
+  if (exportTimer) clearInterval(exportTimer);
+  forgetSelections();
   if (tray) {
     try { tray.destroy(); } catch { /* ignore */ }
     tray = null;

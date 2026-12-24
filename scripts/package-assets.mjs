@@ -3,7 +3,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import AdmZip from 'adm-zip';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -16,10 +16,12 @@ if (!fs.existsSync(path.join(unpacked, 'ShiYu.exe'))) {
 
 for (const target of [release, unpacked]) {
   fs.copyFileSync(path.join(root, launcher), path.join(target, launcher));
-  fs.copyFileSync(path.join(root, 'README.md'), path.join(target, 'README.md'));
-  fs.rmSync(path.join(target, 'docs'), { recursive: true, force: true });
-  fs.cpSync(path.join(root, 'docs'), path.join(target, 'docs'), { recursive: true });
-  fs.rmSync(path.join(target, 'docs', 'RELEASE_CHECKSUMS.txt'), { force: true });
+  const guide = fs.readFileSync(path.join(root, 'docs', 'README-1.1.md'), 'utf8')
+    .replace('](SHIYU-1.1.md)', '](docs/SHIYU-1.1.md)').replace('](../LICENSE)', '](LICENSE)');
+  fs.writeFileSync(path.join(target, 'README.md'), guide, 'utf8');
+  fs.mkdirSync(path.join(target, 'docs'), { recursive: true });
+  fs.copyFileSync(path.join(root, 'docs', 'SHIYU-1.1.md'), path.join(target, 'docs', 'SHIYU-1.1.md'));
+  fs.copyFileSync(path.join(root, 'LICENSE'), path.join(target, 'LICENSE'));
 }
 
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
@@ -37,20 +39,30 @@ function sha256(file) {
   return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 const lines = existing.map((name) => `${sha256(path.join(release, name))}  ${name}`);
-for (const dir of [path.join(root, 'docs'), path.join(release, 'docs'), path.join(unpacked, 'docs')]) {
+for (const dir of [path.join(release, 'docs'), path.join(unpacked, 'docs')]) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'RELEASE_CHECKSUMS.txt'), `${lines.join('\n')}\n`, 'utf8');
 }
 
-fs.rmSync(zipPath, { force: true });
-const quote = (value) => `'${value.replace(/'/g, "''")}'`;
-execFileSync('powershell.exe', [
-  '-NoProfile', '-NonInteractive', '-Command',
-  `Compress-Archive -Path ${quote(path.join(unpacked, '*'))} -DestinationPath ${quote(zipPath)} -CompressionLevel Optimal -Force`,
-], { stdio: 'inherit' });
+// Use the project's cross-platform ZIP writer. Never ship profiles created by a prior test run.
+const zip = new AdmZip();
+function addReleaseFiles(dir) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    const rel = path.relative(unpacked, full).replaceAll('\\', '/');
+    if (/^(data|profile|\.test-data|wechat-local|resources\/wechat-local)(\/|$)/i.test(rel)) continue;
+    if (/(^|\/)(workspace(?:\.backup)?\.json|settings\.json|\.env|.*\.log)$/i.test(rel)) continue;
+    if (entry.isDirectory()) addReleaseFiles(full);
+    else if (entry.isFile()) zip.addFile(rel, fs.readFileSync(full));
+  }
+}
+addReleaseFiles(unpacked);
+const staging = zipPath + '.tmp';
+zip.writeZip(staging);
+fs.renameSync(staging, zipPath);
 
 const fullLines = [...lines, `${sha256(zipPath)}  ${zipName}`];
-for (const dir of [path.join(root, 'docs'), path.join(release, 'docs'), path.join(unpacked, 'docs')]) {
+for (const dir of [path.join(release, 'docs'), path.join(unpacked, 'docs')]) {
   fs.writeFileSync(path.join(dir, 'RELEASE_CHECKSUMS.txt'), `${fullLines.join('\n')}\n`, 'utf8');
 }
 fs.writeFileSync(path.join(release, 'RELEASE_CHECKSUMS.txt'), `${fullLines.join('\n')}\n`, 'utf8');

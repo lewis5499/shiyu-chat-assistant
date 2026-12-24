@@ -51,7 +51,6 @@ type RangeMode = 'all' | '30' | 'custom';
 export default function ExportPage() {
   const app = useApp();
   const { workspace, refresh, toast, navigate, openImport, openWechatImport, importing, settings } = app;
-  const localWechat = window.shiyu.platform === 'win32';
   const todayKey = toDateKey(Date.now());
   const [scopeKey, setScopeKey] = useState('all');
   const [rangeMode, setRangeMode] = useState<RangeMode>('all');
@@ -102,7 +101,7 @@ export default function ExportPage() {
               start: range.start,
               end: range.end,
               includeMedia: true,
-              includeReports: true,
+              includeReports: false,
               scopeLabel,
               defaultFileName: `拾语归档_${scope.key === 'all' ? '所有聊天' : '所选聊天'}_${stamp}.zip`,
             },
@@ -124,13 +123,11 @@ export default function ExportPage() {
           <h1>导出与导入</h1>
         </div>
         <div className="page-actions">
-          {localWechat && (
-            <button className="btn secondary" onClick={openWechatImport} disabled={importing}>
-              {importing ? <span className="spinner" /> : <MessageSquareText size={15} />} {importing ? '正在读取…' : '从本机微信读取'}
+          <button className="btn secondary" onClick={openWechatImport} disabled={importing}>
+              {importing ? <span className="spinner" /> : <MessageSquareText size={15} />} {importing ? '正在读取…' : '批量导入'}
             </button>
-          )}
           <button className="btn secondary" onClick={openImport} disabled={importing}><Upload size={15} /> 选择文件</button>
-          <button className="btn primary" onClick={() => exportArchive(true)} disabled={busy || messages.length === 0}>
+          <button className="btn primary" onClick={() => exportArchive(true)} disabled={busy || workspace.messages.length === 0}>
             {busy ? <span className="spinner" /> : <Download size={15} />}
             {busy ? '正在打包…' : '导出全部聊天记录'}
           </button>
@@ -177,7 +174,7 @@ export default function ExportPage() {
             </div>
           </div>
           <div className="export-config-foot">
-            <span><ShieldCheck size={13} /> 导出的文件只保存在这台电脑上</span>
+            <span><ShieldCheck size={13} /> 范围导出不含全局报告和工作台账</span>
             <div>
               <button className="btn secondary small" onClick={() => setScopeKey('all')} disabled={scopeKey === 'all'}>重置聊天范围</button>
               <button className="btn primary" onClick={() => exportArchive(false)} disabled={busy || messages.length === 0}>
@@ -237,20 +234,16 @@ export default function ExportPage() {
             <section className="card import-card">
               <div className="import-card-icon"><Upload size={20} /></div>
               <div className="import-card-main">
-                <h3>{localWechat ? '从本机微信读取，或导入文件' : '导入聊天记录文件'}</h3>
-                <p>{localWechat
-                  ? '选择时间范围和要导入的人或群，直接读取这台电脑上微信 4.x 的本机数据库，不需要手动导出；也可以选择 QQ、微信等工具导出的文件。读取前会先显示预览，并请你确认哪一位是你。'
-                  : '选择 QQ、微信等工具导出的聊天记录文件。导入前会先显示预览，并请你确认哪一位是你。'}</p>
+                <h3>导入聊天记录</h3>
+                <p>批量选择一个或多个聊天导出文件，再按会话和日期筛选。选择单个文件还可以恢复拾语归档 ZIP。</p>
                 <div className="format-badges">
-                  {localWechat && <span>本机微信 4.x</span>}<span>拾语归档 ZIP</span><span>ChatLab JSON / JSONL</span><span>QQ Chat Exporter JSON</span><span>TXT</span><span>CSV</span><span>HTML</span>
+                  <span>TSV</span><span>拾语归档 ZIP</span><span>ChatLab JSON / JSONL</span><span>QQ Chat Exporter JSON</span><span>TXT</span><span>CSV</span><span>HTML</span>
                 </div>
                 <div className="import-card-actions">
-                  {localWechat && (
-                    <button className="btn primary small" onClick={openWechatImport} disabled={importing}>
-                      {importing ? <span className="spinner" /> : <MessageSquareText size={13} />} {importing ? '正在读取微信…' : '从本机微信读取'}
+                  <button className="btn primary small" onClick={openWechatImport} disabled={importing}>
+                      {importing ? <span className="spinner" /> : <MessageSquareText size={13} />} {importing ? '正在解析…' : '批量导入'}
                     </button>
-                  )}
-                  <button className={cx('btn', localWechat ? 'secondary' : 'primary', 'small')} onClick={openImport} disabled={importing}><Upload size={13} /> 选择文件</button>
+                  <button className="btn secondary small" onClick={openImport} disabled={importing}><Upload size={13} /> 选择文件</button>
                 </div>
               </div>
             </section>
@@ -258,7 +251,7 @@ export default function ExportPage() {
         </div>
 
         {workspace.messages.length === 0 && (
-          <div className="card"><EmptyState icon={<Archive size={24} />} title="还没有可以导出的聊天记录" action={<div className="import-card-actions">{localWechat && <button className="btn primary" onClick={openWechatImport} disabled={importing}><MessageSquareText size={15} /> 从本机微信读取</button>}<button className={cx('btn', localWechat ? 'secondary' : 'primary')} onClick={openImport} disabled={importing}><Upload size={15} /> 选择文件</button></div>} /></div>
+          <div className="card"><EmptyState icon={<Archive size={24} />} title="还没有可以导出的聊天记录" action={<div className="import-card-actions">{<button className="btn primary" onClick={openWechatImport} disabled={importing}><MessageSquareText size={15} /> 批量导入</button>}<button className="btn secondary" onClick={openImport} disabled={importing}><Upload size={15} /> 选择文件</button></div>} /></div>
         )}
       </div>
     </>

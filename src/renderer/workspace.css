@@ -1,0 +1,46 @@
+/* Local search, source-linked tasks and import consent. */
+.sy-search-open, .sy-to-task, .sy-edit, .sy-delete, .sy-query, .sy-check, .sy-filters,
+.sy-result-count, .sy-hit > span { display: flex; gap: 7px; align-items: center; }
+.sy-search-open, .sy-to-task, .sy-edit, .sy-delete {
+  color: var(--secondary); border: none; border-radius: 7px; background: transparent; font-size: 12px; padding: 4px 7px;
+}
+.sy-search-open { border: 1px solid var(--line); background: var(--panel); margin-right: 5px; }
+.sy-search-open kbd { font: 10px var(--font-num); color: var(--muted); background: var(--panel-muted); padding: 1px 4px; border-radius: 4px; }
+.sy-search-open:hover, .sy-edit:hover, .sy-to-task:hover, .sy-delete:hover { background: var(--accent-soft); color: var(--accent-strong); }
+.sy-to-task { color: var(--muted); font-size: 10px; padding: 1px 4px; }
+.message-row:hover .sy-to-task, .sy-edit { color: var(--accent-strong); }
+.sy-edit { font-size: 11px; padding: 3px 4px; margin-right: auto; gap: 4px; }
+.sy-delete, .sy-check.danger, .task-due.sy-late { color: var(--red); }
+.btn.primary.sy-confirm { background: var(--red); }
+.sy-check { color: var(--secondary); font-size: 12px; line-height: 1.65; padding: 10px 0 2px; }
+.sy-check input { width: 15px; height: 15px; flex-shrink: 0; accent-color: var(--accent); }
+.sy-editor { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+.sy-editor label { display: grid; gap: 6px; font-size: 12px; color: var(--secondary); font-weight: 550; }
+.sy-full, .sy-source { grid-column: 1 / -1; }
+.sy-source { padding: 10px 14px; color: var(--secondary); background: var(--accent-soft); border-left: 3px solid var(--accent); border-radius: 6px; font-size: 12px; }
+.sy-source p { margin: 4px 0 0; line-height: 1.65; max-height: 75px; overflow: auto; overflow-wrap: anywhere; }
+.sy-editor :is(input,select,textarea), .sy-scope :is(input,select), .sy-filters select, .sy-query {
+  border: 1px solid var(--line-strong); border-radius: 9px; color: var(--text);
+  background-color: var(--panel-strong); font: 13px var(--font-ui); padding: 7px 10px; min-width: 0; min-height: 34px; width: 100%;
+}
+.sy-editor :is(input,select,textarea):focus, .sy-query:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.sy-editor textarea { resize: vertical; line-height: 1.6; }
+.sy-filters { flex-wrap: wrap; gap: 9px; margin: 14px 0; color: var(--muted); font-size: 12px; }
+.sy-filters select { width: 142px; padding-right: 25px; }
+.sy-filters .sy-query { flex: 1; min-width: 160px; }
+.sy-query { padding: 0 11px; color: var(--muted); }
+.sy-query input, .sy-query input:focus { flex: 1; min-width: 0; padding: 6px 0; font: 13px var(--font-ui); height: 32px; border: 0; box-shadow: none; background: transparent; outline: 0; color: var(--text); }
+.sy-scope { display: grid; grid-template-columns: 1.2fr 1fr 1fr 1.25fr 1.25fr; gap: 7px; margin: 10px 0; }
+.sy-scope :is(input,select) { font-size: 12px; padding: 6px; }
+.sy-scope select, .sy-editor select { padding-right: 24px; }
+.sy-result-count { justify-content: space-between; font-size: 12px; color: var(--muted); margin: 12px 0 5px; }
+.sy-results { height: min(44vh, 470px); overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--line); }
+.sy-hit { text-align: left; padding: 12px 9px; width: 100%; display: block; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--text); }
+.sy-hit:hover, .sy-hit:focus-visible, .system-message.is-focused { background: var(--accent-soft); }
+.sy-hit > span { color: var(--muted); font-size: 11px; }
+.sy-hit > span > :is(b,span) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 28%; }
+.sy-hit b { font-size: 13px; color: var(--text-strong); }
+.sy-hit time { margin-left: auto; }
+.sy-hit p { font-size: 13px; line-height: 1.6; margin: 5px 0 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.sy-hit mark { color: var(--accent-strong); background: var(--active); font-weight: 650; }
+@media (max-width: 1160px) { .kanban-board { grid-template-columns: repeat(2,minmax(0,1fr)); } }

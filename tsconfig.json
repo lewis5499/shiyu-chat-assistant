@@ -16,5 +16,6 @@
     "noUnusedLocals": false,
     "noUnusedParameters": false
   },
+  "exclude": ["src/main/wechatLocal.ts", "tests/wechat-local.test.ts"],
   "include": ["src", "tests", "vite.config.ts"]
 }

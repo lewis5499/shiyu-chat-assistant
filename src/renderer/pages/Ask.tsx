@@ -42,7 +42,7 @@ const SUGGESTED = [
   '这个月和上个月讨论的重点有什么不同？',
 ];
 
-type QuickRange = 'today' | 'week' | 'month' | 'year' | 'custom';
+type QuickRange = 'today' | 'week' | 'month' | 'year' | 'all' | 'custom';
 
 export default function Ask() {
   const app = useApp();
@@ -55,10 +55,12 @@ export default function Ask() {
   const [quick, setQuick] = useState<QuickRange>('month');
   const [scopeKey, setScopeKey] = useState('all');
   const [loading, setLoading] = useState(false);
+  const [localOnly, setLocalOnly] = useState(false);
+  const useModel = settings.aiReady && !localOnly;
+  const [historyLimit, setHistoryLimit] = useState(12);
   const [lastError, setLastError] = useState('');
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
-  const previousThreadLength = useRef(workspace.questions.length);
   const chatMap = useChatMap();
 
   const scopes = useMemo(() => scopeOptions(workspace.chats), [workspace.chats]);
@@ -80,19 +82,21 @@ export default function Ask() {
     [workspace.messages, period.start, period.end, chatIds.join('|')],
   );
   const activeChats = new Set(scopedMessages.map((m) => m.chatId)).size;
-  const thread = workspace.questions.slice(-12);
+  const thread = workspace.questions.slice(-historyLimit);
   const requiresReload = thread.length > 0;
 
   useEffect(() => {
-    if (workspace.questions.length > previousThreadLength.current && !loading) {
-      endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-    }
-    previousThreadLength.current = workspace.questions.length;
-  }, [workspace.questions.length, loading]);
+    if (!loading && workspace.questions.length) endRef.current?.scrollIntoView({ block: 'end' });
+  }, [workspace.questions.at(-1)?.id, loading]);
 
   function chooseQuick(next: QuickRange) {
     setQuick(next);
     if (next === 'custom') return;
+    if (next === 'all') {
+      setStartKey(toDateKey(workspace.messages[0]?.timestamp ?? Date.now()));
+      setEndKey(toDateKey(workspace.messages.at(-1)?.timestamp ?? Date.now()));
+      return;
+    }
     const p = resolvePeriod(next === 'today' ? 'day' : next, { anchorDate: todayKey });
     setStartKey(toDateKey(p.start));
     setEndKey(toDateKey(p.end - 1));
@@ -109,14 +113,14 @@ export default function Ask() {
     const scopeLabel = `${activeScope.label} · ${formatDateRange(startKey, endKey)}`;
     try {
       await window.shiyu.sendQuestion({
-        question: q,
+        question: q, localOnly,
         start: period.start,
         end: period.end,
         chatIds: activeScope.chatIds,
         scopeLabel,
       });
       await refresh();
-      setQuestion('');
+      setQuestion(prev => prev.trim() === q ? '' : prev);
     } catch (error) {
       const message = (error as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, '');
       setLastError(message);
@@ -127,7 +131,7 @@ export default function Ask() {
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
       e.preventDefault();
       void send();
     }
@@ -141,7 +145,7 @@ export default function Ask() {
         </div>
         <div className="page-actions">
           <div className="capability-pill">
-            {settings.aiReady ? <><Sparkles size={13} /> {settings.provider === 'ollama' ? '已配置本机 Ollama' : '已配置 DeepSeek'}</> : <><Search size={13} /> 只在本机查找</>}
+            {useModel ? <><Sparkles size={13} /> {settings.provider === 'ollama' ? '已配置本机 Ollama' : '已配置 DeepSeek'}</> : <><Search size={13} /> 只在本机查找</>}
           </div>
         </div>
       </div>
@@ -164,6 +168,7 @@ export default function Ask() {
                   </div>
                 </div>
               )}
+              {workspace.questions.length > historyLimit && <button className="btn secondary small" onClick={() => setHistoryLimit(n => n + 12)}>显示更早的问答</button>}
               {thread.map((qa) => (
                 <QAItem key={qa.id} qa={qa} chatMap={chatMap} onCite={openEvidence} onFollowUp={(q) => { setQuestion(q); inputRef.current?.focus(); }} />
               ))}
@@ -171,7 +176,7 @@ export default function Ask() {
                 <div className="qa-loading">
                   <span className="bot-avatar"><Bot size={16} /></span>
                   <div>
-              <strong>{settings.aiReady ? 'AI 正在阅读相关消息…' : '正在查找相关聊天记录…'}</strong>
+              <strong>{useModel ? 'AI 正在阅读相关消息…' : '正在查找相关聊天记录…'}</strong>
                     <span>在 {scopedMessages.length} 条消息中查找和问题有关的内容</span>
                   </div>
                   <span className="typing-dots"><i /><i /><i /></span>
@@ -190,7 +195,7 @@ export default function Ask() {
               <div className="composer-box">
                 <textarea
                   ref={inputRef}
-                  rows={2}
+                  rows={2} maxLength={4000}
                   value={question}
                   onChange={(e) => setQuestion(e.target.value)}
                   onKeyDown={onKeyDown}
@@ -234,8 +239,10 @@ export default function Ask() {
                 <div className="coverage-mini-bars"><i style={{ width: `${Math.min(100, scopedMessages.length * 2)}%` }} /></div>
                 <small>来自 {activeChats} 个聊天</small>
               </div>
+              <button className={cx('quick-chip', 'wide', quick === 'all' && 'active')} disabled={!workspace.messages.length} onClick={() => chooseQuick('all')}>全部历史</button>
+              {settings.aiReady && <label className="sy-check"><input type="checkbox" checked={localOnly} onChange={e => setLocalOnly(e.target.checked)} disabled={loading}/>仅本地查找，不调用模型</label>}
               <div className="scope-mode">
-                {settings.aiReady ? <><Sparkles size={13} /><span>{settings.provider === 'ollama' ? '由本机 Ollama 回答' : '由 DeepSeek 回答'}</span></> : <><Search size={13} /><span>只在本机匹配原文</span></>}
+                {useModel ? <><Sparkles size={13} /><span>{settings.provider === 'ollama' ? '由本机 Ollama 回答' : '由 DeepSeek 回答'}</span></> : <><Search size={13} /><span>只在本机匹配原文</span></>}
               </div>
               {!settings.aiReady && (
                 <button className="btn secondary wide small" onClick={() => navigate('settings')}><Sparkles size={13} /> 设置 AI 模型</button>
@@ -251,7 +258,7 @@ export default function Ask() {
                       <span className="question-history-icon"><MessageSquareText size={13} /></span>
                       <span>
                         <strong>{qa.question}</strong>
-                    <small>{formatDateTime(qa.createdAt)} · {qa.engine === 'deepseek' ? (settings.provider === 'ollama' ? '本机 Ollama' : 'DeepSeek') : '本地查找'}</small>
+                    <small>{formatDateTime(qa.createdAt)} · {qa.engine === 'deepseek' ? (qa.provider === 'ollama' ? 'Ollama' : qa.provider === 'deepseek' ? 'DeepSeek' : 'AI') : '本地查找'}</small>
                       </span>
                     </button>
                   ))}
@@ -277,7 +284,15 @@ function QAItem({
   onCite: (id: string) => void;
   onFollowUp: (q: string) => void;
 }) {
-  const { settings } = useApp();
+  const { toast, refresh } = useApp();
+  const [confirm, setConfirm] = useState(false);
+  async function remove() {
+    try {
+      await window.shiyu.removeQuestion(qa.id);
+      await refresh();
+      toast('已删除这条问答，原聊天记录已保留。', 'success');
+    } catch (e) { toast((e as Error).message, 'error'); }
+  }
   return (
     <div className="qa-pair">
       <div className="qa-question-row">
@@ -291,7 +306,9 @@ function QAItem({
         <span className="bot-avatar"><Bot size={16} /></span>
         <div className="qa-answer-card">
           <div className="qa-answer-head">
-                      <div><strong>拾语</strong>{qa.engine === 'deepseek' ? <EngineBadge engine={qa.engine} provider={settings.provider} /> : <span className="badge-soft">本地查找</span>}</div>
+            <div><strong>拾语</strong><span className="badge-soft">{qa.engine === 'local' ? '本地查找' : qa.provider === 'ollama' ? 'Ollama' : qa.provider === 'deepseek' ? 'DeepSeek' : 'AI'}{qa.model && ' · ' + qa.model}</span></div>
+            <div>{confirm ? <><button className="text-btn" onClick={() => setConfirm(false)}>取消</button><button className="sy-delete" onClick={remove}>确认删除</button></>
+              : <button className="text-btn" onClick={() => setConfirm(true)}>删除问答</button>}</div>
           </div>
           <RichAnswer text={qa.answer} citedIds={qa.citedMessageIds} onCite={onCite} />
           {qa.citedMessageIds.length > 0 && (

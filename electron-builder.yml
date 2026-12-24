@@ -3,6 +3,8 @@ productName: 拾语
 copyright: Copyright © 2026 lewis5499. All rights reserved.
 npmRebuild: false
 asar: true
+asarUnpack:
+  - dist-electron/importWorker.cjs
 directories:
   output: release
   buildResources: build
@@ -15,8 +17,6 @@ extraResources:
     to: demo-media
   - from: build/icon.png
     to: icon.png
-  - from: tools/wechat-local
-    to: wechat-local
 extraFiles:
   - from: 启动拾语-兼容模式.cmd
     to: 启动拾语-兼容模式.cmd

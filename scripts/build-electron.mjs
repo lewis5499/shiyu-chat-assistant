@@ -26,3 +26,9 @@ await build({
   outfile: 'dist-electron/preload.cjs',
 });
 
+
+await build({
+  ...shared,
+  entryPoints: ['src/main/importWorker.ts'],
+  outfile: 'dist-electron/importWorker.cjs',
+});

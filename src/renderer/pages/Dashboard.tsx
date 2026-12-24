@@ -1,3 +1,4 @@
+import { deadline } from '../../shared/tasks';
 import { useMemo, useState } from 'react';
 import {
   ArrowRight,
@@ -63,7 +64,6 @@ function pctChange(current: number, previous: number): string {
 export default function Dashboard() {
   const app = useApp();
   const { workspace, navigate, refresh, toast, openImport, openWechatImport, importing, setReportPreset, openEvidence } = app;
-  const localWechat = window.shiyu.platform === 'win32';
   const [busy, setBusy] = useState(false);
   const now = Date.now();
   const todayKey = toDateKey(now);
@@ -137,26 +137,25 @@ export default function Dashboard() {
             <EmptyState
               icon={<MessagesSquare size={24} />}
               title="还没有聊天记录"
-              description={`${localWechat ? '从本机微信读取，或' : ''}导入 QQ、微信等工具导出的聊天记录后，就可以按聊天对象整理上下文、生成总结和工作进展。也可以先导入示例数据，看看界面和功能。`}
+              description={`导入 QQ、微信等工具导出的聊天记录后，就可以按聊天对象整理上下文、生成总结和工作进展。也可以先导入示例数据，看看界面和功能。`}
               action={
                 <div className="import-card-actions">
-                  {localWechat && (
-                    <button className="btn primary" onClick={openWechatImport} disabled={importing}>
-                      {importing ? <span className="spinner" /> : <MessageSquareText size={15} />} {importing ? '正在读取…' : '从本机微信读取'}
+                  <button className="btn primary" onClick={openWechatImport} disabled={importing}>
+                      {importing ? <span className="spinner" /> : <MessageSquareText size={15} />} {importing ? '正在读取…' : '批量导入'}
                     </button>
-                  )}
-                  <button className={cx('btn', localWechat ? 'secondary' : 'primary')} onClick={openImport} disabled={importing}><Upload size={15} /> 选择文件</button>
+                  <button className="btn secondary" onClick={openImport} disabled={importing}><Upload size={15} /> 选择文件</button>
                   <button
                     className="btn secondary"
                     disabled={importing}
                     onClick={async () => {
+                      if (workspace.tasks.length || workspace.questions.length) { navigate('settings'); return; }
                       await window.shiyu.resetDemo();
                       await refresh();
                       toast('已导入示例数据。', 'success');
                       navigate('dashboard');
                     }}
                   >
-                    <Sparkles size={15} /> 导入示例数据
+                    <Sparkles size={15} /> {workspace.tasks.length || workspace.questions.length ? '到设置中导入示例' : '导入示例数据'}
                   </button>
                 </div>
               }
@@ -219,7 +218,7 @@ export default function Dashboard() {
               <span className="stat-unit">项</span>
               {blockedTasks > 0 && <span className="stat-delta negative"><CircleAlert size={11} /> {blockedTasks} 项阻塞</span>}
             </div>
-            <div className="stat-foot-simple">{activeTasks.filter((t) => t.dueLabel?.includes('今天')).length} 项今天到期 · <button className="text-btn inline-text" onClick={() => navigate('work')}>查看全部</button></div>
+            <div className="stat-foot-simple">{activeTasks.filter((t) => deadline(t) === 'today').length} 项今天到期 · <button className="text-btn inline-text" onClick={() => navigate('work')}>查看全部</button></div>
           </div>
           <div className="stat-card">
             <div className="stat-top">

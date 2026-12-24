@@ -1,3 +1,4 @@
+import TaskEditor from '../modals/TaskEditor';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
@@ -74,7 +75,6 @@ type ChatTab = 'timeline' | 'memory' | 'map' | 'insights';
 export default function Chats() {
   const app = useApp();
   const { workspace, activeChatId, focusMessageId, refresh, toast, navigate, openEvidence } = app;
-  const localWechat = window.shiyu.platform === 'win32';
   const [tab, setTab] = useState<ChatTab>('timeline');
   const [busy, setBusy] = useState(false);
   const [summaryProgress, setSummaryProgress] = useState<ChatSummaryProgress | null>(null);
@@ -110,20 +110,21 @@ export default function Chats() {
         <div className="page-head">
           <div><h1>聊天记录</h1></div>
         </div>
-        <div className="page-body"><div className="card"><EmptyState icon={<MessageCircle size={24} />} title="还没有聊天记录" description={`${localWechat ? '从本机微信读取，或' : ''}导入 QQ、微信等工具导出的聊天记录后，就能在左侧看到所有聊天。`} action={
+        <div className="page-body"><div className="card"><EmptyState icon={<MessageCircle size={24} />} title="还没有聊天记录" description={`导入 QQ、微信等工具导出的聊天记录后，就能在左侧看到所有聊天。`} action={
           <div className="import-card-actions">
-            {localWechat && <button className="btn primary" onClick={app.openWechatImport} disabled={app.importing}><MessageCircle size={15} /> 从本机微信读取</button>}
-            <button className={cx('btn', localWechat ? 'secondary' : 'primary')} onClick={app.openImport} disabled={app.importing}><MessageCircle size={15} /> 选择文件</button>
+            {<button className="btn primary" onClick={app.openWechatImport} disabled={app.importing}><MessageCircle size={15} /> 批量导入</button>}
+            <button className="btn secondary" onClick={app.openImport} disabled={app.importing}><MessageCircle size={15} /> 选择文件</button>
             <button
               className="btn secondary"
               disabled={app.importing}
               onClick={async () => {
+                if (workspace.tasks.length || workspace.questions.length) { navigate('settings'); return; }
                 await window.shiyu.resetDemo();
                 await refresh();
                 toast('已导入示例数据。', 'success');
               }}
             >
-              <Sparkles size={15} /> 导入示例数据
+              <Sparkles size={15} /> {workspace.tasks.length || workspace.questions.length ? '到设置中导入示例' : '导入示例数据'}
             </button>
           </div>
         } /></div></div>
@@ -203,6 +204,7 @@ export default function Chats() {
           <div className="chat-main">
             {tab === 'timeline' && (
               <ChatTimeline
+                key={chat.id + ':' + (focusMessageId || '')}
                 chatName={chat.name}
                 chatId={chat.id}
                 messages={messages}
@@ -239,7 +241,7 @@ export default function Chats() {
         {lightbox?.mediaRef ? (
           <img className="lightbox-image" src={window.shiyu.mediaUrl(lightbox.mediaRef)} alt={lightbox.mediaName || '图片'} />
         ) : (
-          <EmptyState compact icon={<ImageIcon size={22} />} title="这条记录没有附带图片文件" description="本机微信导入目前只保留图片占位，原图没有复制到拾语；从包含图片的导出文件导入后可以在这里预览。" />
+          <EmptyState compact icon={<ImageIcon size={22} />} title="这条记录没有附带图片文件" description="当前记录只有占位信息。导入含有原图的拾语归档后，可以在这里预览。" />
         )}
         {lightbox?.text && <p className="lightbox-caption">{lightbox.text}</p>}
       </Modal>
@@ -272,27 +274,20 @@ function ChatTimeline({
   focusMessageId: string | null;
   onLightbox: (m: Message) => void;
 }) {
-  const { toast, workspace } = useApp();
-  const [visibleCount, setVisibleCount] = useState(30);
+  const { toast, workspace, navigate } = useApp();
+  const [source, setSource] = useState<Message>();
+  const [earlier, setEarlier] = useState(30);
+  const [later, setLater] = useState(20);
   const focusedRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const firstLoadRef = useRef(`${chatId}:${focusMessageId || ''}`);
-
-  useEffect(() => {
-    const key = `${chatId}:${focusMessageId || ''}`;
-    if (firstLoadRef.current !== key) {
-      firstLoadRef.current = key;
-      const idx = focusMessageId ? messages.findIndex((m) => m.id === focusMessageId) : -1;
-      const initial = idx >= 0 ? Math.min(messages.length, Math.max(30, messages.length - idx + 4)) : Math.min(30, messages.length);
-      setVisibleCount(initial || 30);
-    }
-  }, [chatId, focusMessageId, messages.length]);
-
+  const idx = useMemo(() => focusMessageId ? messages.findIndex(m => m.id === focusMessageId) : -1, [messages, focusMessageId]);
+  const hidden = Math.max(0, (idx >= 0 ? idx : messages.length) - earlier);
+  const end = idx >= 0 ? Math.min(messages.length, idx + later + 1) : messages.length;
   useEffect(() => {
     if (!focusMessageId) return;
-    const timer = window.setTimeout(() => focusedRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 180);
-    return () => window.clearTimeout(timer);
-  }, [focusMessageId, visibleCount]);
+    const frame = window.requestAnimationFrame(() => focusedRef.current?.scrollIntoView({ block: 'center' }));
+    return () => window.cancelAnimationFrame(frame);
+  }, [focusMessageId]);
 
   useEffect(() => {
     if (focusMessageId) return;
@@ -302,8 +297,7 @@ function ChatTimeline({
     return () => window.cancelAnimationFrame(frame);
   }, [chatId, focusMessageId]);
 
-  const visible = messages.slice(-visibleCount);
-  const hidden = Math.max(0, messages.length - visible.length);
+  const visible = messages.slice(hidden, end);
   let lastDay = '';
   const groups: { day: string; items: Message[] }[] = [];
   for (const m of visible) {
@@ -329,10 +323,16 @@ function ChatTimeline({
 
   return (
     <section className="card chat-timeline-card">
+      {source && <TaskEditor message={source} close={() => setSource(undefined)}/>}
       <div className="timeline-scroll" ref={scrollRef}>
         {hidden > 0 && (
           <div className="load-more-wrap">
-            <button className="btn secondary small" onClick={() => setVisibleCount((n) => Math.min(messages.length, n + 40))}>
+            <button className="btn secondary small" onClick={() => {
+              const el = scrollRef.current;
+              const previous = el?.scrollHeight ?? 0;
+              setEarlier(n => n + 40);
+              window.requestAnimationFrame(() => { if (el) el.scrollTop += el.scrollHeight - previous; });
+            }}>
               <ChevronDown size={14} /> 再显示 {Math.min(40, hidden)} 条更早的消息
             </button>
             <span>还有 {hidden} 条更早的消息</span>
@@ -343,7 +343,7 @@ function ChatTimeline({
             <div className="day-divider"><span>{formatDayLabel(group.day)}</span></div>
             {group.items.map((m) => {
               if (m.type === 'system') {
-                return <div key={m.id} className="system-message"><Info size={12} /> {m.text} <time>{formatHourMinute(m.timestamp)}</time></div>;
+                return <div key={m.id} ref={m.id === focusMessageId ? focusedRef : undefined} className={cx('system-message', m.id === focusMessageId && 'is-focused')}><Info size={12} /> {m.text} <time>{formatHourMinute(m.timestamp)}</time></div>;
               }
               const focused = m.id === focusMessageId;
               const isImage = m.type === 'image' || m.type === 'sticker';
@@ -359,6 +359,7 @@ function ChatTimeline({
                       <strong>{m.isSelf ? workspace.selfName : m.senderName}</strong>
                       {m.isSelf && <span className="self-tag">本人</span>}
                       <time>{formatHourMinute(m.timestamp)}</time>
+                      <button className="sy-to-task" title="从这条消息创建待办" onClick={() => setSource(m)}>＋ 待办</button>
                       {m.quotedText && <span className="quoted-inline">引用：{m.quotedText}</span>}
                     </div>
                     <div className={cx('message-bubble', `bubble-${m.type}`)}>
@@ -368,7 +369,7 @@ function ChatTimeline({
                             <img src={window.shiyu.mediaUrl(m.mediaRef)} alt={m.mediaName || '图片'} loading="lazy" />
                           </button>
                         ) : (
-                        <div className="media-missing"><ImageIcon size={18} /><span>{m.mediaName ? `${m.mediaName}（原图未包含在导入记录中）` : '图片（本机微信导入暂未包含原图）'}</span></div>
+                        <div className="media-missing"><ImageIcon size={18} /><span>{m.mediaName ? `${m.mediaName}（原图未包含在导入记录中）` : '图片（导出文件未附原图）'}</span></div>
                         )
                       )}
                       {m.type === 'voice' && (
@@ -409,6 +410,10 @@ function ChatTimeline({
             })}
           </div>
         ))}
+        {idx >= 0 && <div className="load-more-wrap">
+          {end < messages.length && <button className="btn secondary small" onClick={() => setLater(n => n + 40)}>显示后续消息</button>}
+          <button className="btn secondary small" onClick={() => navigate('chats', { chatId })}>回到最新</button>
+        </div>}
         {messages.length === 0 && <EmptyState icon={<MessageCircle size={22} />} title="这个聊天还没有消息" />}
       </div>
     </section>

@@ -20,7 +20,7 @@ export interface Chat {
   id: string;
   platform: Platform;
   name: string;
-  /** Original account/group id from a local WeChat import, used by auto-sync. */
+  /** Stable conversation identifier supplied by the export. */
   sourceUsername?: string;
   kind: ChatKind;
   category?: 'work' | 'personal';
@@ -31,6 +31,7 @@ export interface Chat {
 }
 
 export interface Message {
+  sourceId?: string;
   id: string;
   chatId: string;
   senderId: string;
@@ -63,6 +64,13 @@ export interface Task {
   updatedAt: number;
   origin: 'local' | 'deepseek' | 'manual';
 }
+
+export type TaskInput = Pick<Task, 'title' | 'detail' | 'status' | 'owner' | 'project' | 'priority'> & {
+  id?: string;
+  updatedAt?: number;
+  date?: string;
+  messageId?: string;
+};
 
 export interface MemoryFact {
   id: string;
@@ -247,6 +255,8 @@ export interface ChatDigest {
 }
 
 export interface QAEntry {
+  provider?: 'deepseek' | 'ollama';
+  model?: string;
   id: string;
   question: string;
   answer: string;
@@ -357,6 +367,7 @@ export interface WechatSyncState {
 }
 
 export interface WechatChatInfo {
+  sourceLabel?: string;
   username: string;
   name: string;
   kind: ChatKind;
@@ -367,12 +378,12 @@ export interface WechatChatInfo {
 
 export interface WechatChatList {
   accountName: string;
-  dbDir: string;
-  selfUsername: string;
+  selectionId: string;
   chats: WechatChatInfo[];
 }
 
 export interface WechatImportRequest {
+  selectionId?: string;
   startMs?: number;
   endMs?: number;
   chatUsernames?: string[];
@@ -468,6 +479,7 @@ export interface ChatSummaryResponse {
 }
 
 export interface AskRequest {
+  localOnly?: boolean;
   question: string;
   start: number;
   end: number;
@@ -516,7 +528,8 @@ export interface ImportPreview {
   warnings: string[];
   mediaCount: number;
   isShiyuArchive: boolean;
-  sourceKind?: 'wechat-local';
+  sourceKind?: 'export-files';
+  watchable?: boolean;
   replaceableChatCount: number;
 }
 
@@ -524,6 +537,9 @@ export interface ImportCommitRequest {
   token: string;
   selfSenderId: string;
   replaceDemo: boolean;
+  category?: 'work' | 'personal';
+  confirmReplace?: boolean;
+  watchFile?: boolean;
 }
 
 export interface ImportCommitResult {
@@ -547,8 +563,11 @@ export interface ShiYuAPI {
   getWorkspace(): Promise<Workspace>;
   generateSummary(req: SummaryRequest): Promise<SummaryResponse>;
   summarizeChat(req: ChatSummaryRequest): Promise<ChatSummaryResponse>;
+  removeQuestion(id: string): Promise<Workspace>;
   sendQuestion(req: AskRequest): Promise<QAEntry>;
   suggestReplies(req: ReplyRequest): Promise<ReplyResult>;
+  saveTask(req: TaskInput): Promise<Workspace>;
+  removeTask(req: { id: string; updatedAt: number }): Promise<Workspace>;
   updateTask(req: { id: string; status: TaskStatus }): Promise<Workspace>;
   createArchive(opts: ArchiveOptions): Promise<ArchiveResult>;
   exportReport(req: { reportId: string }): Promise<{ canceled: boolean; path?: string }>;
@@ -556,7 +575,8 @@ export interface ShiYuAPI {
   revealPath(path: string): Promise<void>;
   openExternal(url: string): Promise<void>;
   pickImportFile(source?: 'file' | 'wechat', options?: WechatImportRequest): Promise<{ canceled: boolean; preview?: ImportPreview }>;
-  listWechatChats(): Promise<WechatChatList>;
+  listWechatChats(): Promise<WechatChatList | null>;
+  refreshExports(): Promise<{ added: number; workspace: Workspace }>;
   setWechatSyncEnabled(enabled: boolean): Promise<Workspace>;
   onWorkspaceChanged(callback: (payload: WorkspaceChangedPayload) => void): void;
   offWorkspaceChanged(): void;
