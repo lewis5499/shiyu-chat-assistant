@@ -47,6 +47,9 @@ describe('full-history person detail profile', () => {
         { facet: 'work', overview: '正在准备换工作。', points: [
           { title: '准备换工作', detail: '已经决定开始准备换工作，这是近期的主要变化之一。', evidenceIds: ['m398'] },
         ] },
+        { facet: 'background', overview: '背景相关的新记录。', points: [
+          { title: '新的背景线索', detail: '这条新的背景线索同样引用了最早那条消息，但它和“老家青岛”是不同的事实。', evidenceIds: ['m4'] },
+        ] },
       ],
       timeline: [{ period: '2024-01', change: '在这一年开始形成自己的兴趣与生活方向。', evidenceIds: ['m4'] }],
     };
@@ -62,7 +65,8 @@ describe('full-history person detail profile', () => {
     expect(deep.sections.every((s) => s.overview && Array.isArray(s.points))).toBe(true);
     expect(deep.sections.find((s) => s.facet === 'likes')!.points.map((p) => p.title)).toEqual(['最近开始学攀岩', '旧爱好：看星星']);
     expect(deep.sections.find((s) => s.facet === 'likes')!.points[1].carried).toBe(true);
-    expect(deep.sections.find((s) => s.facet === 'background')!.points[0].carried).toBe(true);
+    expect(deep.sections.find((s) => s.facet === 'background')!.points.map((p) => p.title)).toEqual(['新的背景线索', '老家青岛']);
+    expect(deep.sections.find((s) => s.facet === 'background')!.points[1].carried).toBe(true);
     expect(deep.carriedFrom).toBe(oldDeep.generatedAt);
     expect(doc.analysis?.items[0].title).toBe('看星星');
     expect(deep.sampleCount).toBe(260);

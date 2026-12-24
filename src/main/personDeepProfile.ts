@@ -151,14 +151,20 @@ ${DEEP_ANALYSIS_RULES}
     const prevPoints = (oldSection?.points || []).filter((p) => p.evidenceIds.length && p.evidenceIds.every((id) => valid.has(id)));
     let points = rawSection ? validPoints(rawSection.points, valid, 12).map((p) => ({ ...p, facet })) : [];
     const newKeys = new Set(points.map(pointKey));
-    const coveredEvidence = new Set(points.flatMap((p) => p.evidenceIds));
     for (const oldPoint of prevPoints) {
       if (points.length >= 20) break;
       if (newKeys.has(pointKey(oldPoint))) continue;
-      if (oldPoint.evidenceIds.some((id) => coveredEvidence.has(id))) continue;
+      // Chat messages often contain several facts, and two different points can
+      // legitimately cite the same message. Only treat an old point as covered
+      // when the new point is essentially the same finding; never drop a distinct
+      // historical fact merely because its evidence message is shared.
+      const oldTitle = oldPoint.title.replace(/\s+/g, '');
+      const oldDetail = oldPoint.detail.replace(/\s+/g, '').slice(0, 70);
+      const repeated = points.some((point) => point.title.replace(/\s+/g, '') === oldTitle
+        || (oldDetail.length >= 18 && point.detail.replace(/\s+/g, '').includes(oldDetail)));
+      if (repeated) continue;
       points.push({ ...oldPoint, facet, carried: true });
       newKeys.add(pointKey(oldPoint));
-      oldPoint.evidenceIds.forEach((id) => coveredEvidence.add(id));
       carriedAny = true;
     }
     if (!rawSection && oldSection) {
