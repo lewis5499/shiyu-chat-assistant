@@ -1,3 +1,4 @@
+import { validPortraits } from '../shared/people';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
@@ -198,6 +199,7 @@ export function validateWorkspace(raw: unknown): Workspace {
   if (raw.selfName !== undefined && typeof raw.selfName !== 'string') invalidWorkspace('用户名称格式无效');
   if (raw.selfId !== undefined && typeof raw.selfId !== 'string') invalidWorkspace('用户标识格式无效');
   if (raw.demoExplicit !== undefined && typeof raw.demoExplicit !== 'boolean') invalidWorkspace('示例数据标记格式无效');
+  if (raw.chatPortraits !== undefined && !validPortraits(raw.chatPortraits, raw.messages)) invalidWorkspace('人物画像或原文归属无效');
   if (raw.selfPortrait !== undefined && !validSelfPortrait(raw.selfPortrait)) invalidWorkspace('自我画像格式无效');
   if (Array.isArray(raw.tasks)) {
     if (!raw.tasks.every((t: unknown) => isRecord(t) && typeof t.id === 'string' && typeof t.title === 'string'

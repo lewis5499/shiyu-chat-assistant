@@ -12,6 +12,7 @@ const api: ShiYuAPI = {
   bootstrap: () => invoke('app:bootstrap'),
   getWorkspace: () => invoke('workspace:get'),
   generateSummary: (req) => invoke('summary:generate', req),
+  changePortrait: (req) => invoke('chat:portrait', req),
   summarizeChat: (req) => invoke('chat:summarize', req),
   correctChatSummary: (req) => invoke('chat:correct-summary', req),
   generateChatMemoryMap: (req) => invoke('chat:generate-memory-map', req),
@@ -69,6 +70,11 @@ const api: ShiYuAPI = {
   toggleMaximizeWindow: () => invoke('window:toggle-maximize'),
   closeWindow: () => invoke('window:close'),
   getWindowState: () => invoke('window:state'),
+  onWindowState: (listener) => {
+    const handle = (_: Electron.IpcRendererEvent, state: Parameters<typeof listener>[0]) => listener(state);
+    ipcRenderer.on('window:state-changed', handle);
+    return () => { ipcRenderer.removeListener('window:state-changed', handle); };
+  },
   mediaUrl: (mediaRef: string) => `shiyu-media://local/${mediaRef.split('/').filter(Boolean).map(encodeURIComponent).join('/')}`,
   openMedia: (mediaRef: string) => invoke('media:open', mediaRef),
 };

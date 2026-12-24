@@ -2,53 +2,61 @@ name: Build macOS DMG
 
 on:
   workflow_dispatch:
+    inputs:
+      developer_id:
+        description: Require Developer ID signing and Apple notarization
+        type: boolean
+        default: false
   push:
-    tags:
-      - 'v*'
+    branches: [main]
+    paths: ['src/**', 'scripts/**', 'package*.json', 'electron-builder.yml', 'build/**', '.github/workflows/build-macos.yml']
+    tags: ['v*']
+
+permissions:
+  contents: read
 
 jobs:
   build-macos:
-    # macos-15-intel was the runner pool that picked up the build reliably on
-    # 2026-12-23; the arm64 pools stayed queued. If this label is retired,
-    # switch to macos-15 (arm64) or macos-latest and rebuild on macOS.
     runs-on: macos-15-intel
-    permissions:
-      contents: read
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
       - run: npm ci --legacy-peer-deps
+      - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - name: Prepare optional Apple signing credentials
+      - name: Build universal test packages with ad hoc signing
+        if: ${{ !inputs.developer_id }}
+        run: bash scripts/build-mac.sh adhoc
+      - name: Sign and notarize on manual request from main
+        if: ${{ inputs.developer_id }}
         env:
-          IN_MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
-          IN_MAC_CSC_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
-          IN_APPLE_ID: ${{ secrets.APPLE_ID }}
-          IN_APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          IN_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          if [ -n "$IN_MAC_CSC_LINK" ]; then
-            echo "CSC_LINK=$IN_MAC_CSC_LINK" >> "$GITHUB_ENV"
-            echo "CSC_KEY_PASSWORD=$IN_MAC_CSC_PASSWORD" >> "$GITHUB_ENV"
-          fi
-          if [ -n "$IN_APPLE_ID" ]; then
-            echo "APPLE_ID=$IN_APPLE_ID" >> "$GITHUB_ENV"
-            echo "APPLE_APP_SPECIFIC_PASSWORD=$IN_APPLE_APP_SPECIFIC_PASSWORD" >> "$GITHUB_ENV"
-            echo "APPLE_TEAM_ID=$IN_APPLE_TEAM_ID" >> "$GITHUB_ENV"
-          fi
-      - name: Build universal DMG and ZIP
-        run: npx electron-builder --mac --universal --publish never
-      - run: node scripts/package-mac.mjs
-      - name: Upload macOS installers
+          test "$GITHUB_REF" = refs/heads/main
+          bash scripts/build-mac.sh developer-id
+      - name: Upload verified installers
         uses: actions/upload-artifact@v4
         with:
           name: ShiYu-macOS
+          compression-level: 0
           path: |
             release/*.dmg
             release/*.zip
             release/RELEASE_CHECKSUMS-mac.txt
           if-no-files-found: error
+      - name: Exercise the installed application with generated messages
+        run: |
+          app=(release/mac-universal/*.app)
+          exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+          node scripts/qa-release.cjs "$app/Contents/MacOS/$exe"

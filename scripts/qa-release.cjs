@@ -1,4 +1,4 @@
-// Smoke test a Windows build against a fresh profile and generated conversations.
+// Smoke test a packaged Windows or macOS build against a fresh profile and generated conversations.
 const { _electron } = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -13,8 +13,11 @@ const input = path.join(dir, '微信测试导出.json');
 const start = new Date(2026, 2, 10, 10).getTime();
 const records = Array.from({ length: 132 }, (_, i) => ({
   id: i + 1, time: start + i * 60000, senderId: i % 2 ? 'me' : 'other', senderName: i % 2 ? '我' : '林青',
-  isSelf: !!(i % 2), text: i === 2 ? '周五请核对海棠项目的合同金额' : '海棠项目进度更新 ' + (i + 1),
+  isSelf: !!(i % 2), text: i === 2 ? '周五请核对海棠项目的合同金额' : i === 19 ? '我每周去游泳' : i === 24 ? '我喜欢骑行和爬山' :
+    i === 40 ? '我最近开始学摄影' : i === 66 ? '我不吃芥末' : i === 50 ? '我打算周末去海边' :
+    i === 52 ? '我在学日语' : i === 57 ? '我喜欢看书' : i === 84 ? '我每天跑步' : '海棠项目进度更新 ' + (i + 1),
 }));
+Object.assign(records[78], {senderId:'third', senderName:'周明', text:'我喜欢羽毛球'});
 function write() {
   fs.writeFileSync(input, JSON.stringify({ platform: 'wechat', chats: [
     { id: 'team', name: '海棠项目组', kind: 'group', messages: records },
@@ -42,11 +45,75 @@ async function open() {
   assert.equal(boot.version, pkg.version);
   assert.equal(path.resolve(boot.dataDir), env.SHIYU_DATA_DIR);
 }
+async function waitNative(condition, label) {
+  for (let n = 0; n < 90; n++) {
+    const state = await app.evaluate(({BrowserWindow}) => {
+      const w = BrowserWindow.getAllWindows()[0];
+      return {max:w.isMaximized(), min:w.isMinimized(), visible:w.isVisible(), bounds:w.getBounds()};
+    });
+    if (condition(state)) return state;
+    await new Promise(resolve => setTimeout(resolve,100));
+  }
+  throw Error('Window state did not arrive: ' + label);
+}
+async function windowChecks() {
+  const start = await waitNative(s => s.visible && !s.min, 'first show');
+  await btn('最大化').click();
+  await waitNative(s => s.max, 'maximize');
+  await btn('还原窗口').waitFor();
+  await btn('最小化').click();
+  await waitNative(s => s.min, 'minimize');
+  await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].restore());
+  await waitNative(s => s.max && s.visible && !s.min, 'restore from minimized');
+  await btn('还原窗口').click();
+  const restored = await waitNative(s => !s.max && !s.min && s.visible, 'unmaximize');
+  if (process.platform === 'win32') {
+    assert.deepEqual(restored.bounds,start.bounds);
+    await page.locator('.titlebar').dblclick();
+    await waitNative(s => s.max, 'double click title');
+    await page.locator('.titlebar').dblclick();
+    await waitNative(s => !s.max && s.visible, 'double click restore');
+  }
+  await btn('最大化').waitFor();
+  await btn('最小化').click();
+  await waitNative(s => s.min, 'minimize normal');
+  await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].restore());
+  await waitNative(s => s.visible && !s.min && !s.max, 'restore normal');
+  console.log('OK native maximize, minimize, restore, and title controls');
+}
+async function portraits() {
+  await btn('查看对方画像').waitFor();
+  await btn('查看我的画像').waitFor();
+  await snap('sidebar');
+  await btn('查看对方画像').click();
+  const panel = page.locator('.person-panel');
+  await panel.getByText('我喜欢骑行和爬山',{exact:true}).waitFor();
+  assert.doesNotMatch(await panel.innerText(), /我喜欢羽毛球|我喜欢看书/);
+  await snap('portraits');
+  await panel.getByText('我喜欢骑行和爬山',{exact:true}).click();
+  await page.getByRole('dialog',{name:'原始消息'}).waitFor();
+  await page.getByRole('dialog').getByRole('button',{name:'关闭',exact:true}).last().click();
+  await btn('个人备注').click();
+  await page.getByLabel('画像备注').fill('测试用的更正');
+  await btn('保存备注').click();
+  await page.locator('.person-note').waitFor();
+  await btn('关于你').click();
+  await panel.getByText('我喜欢看书',{exact:true}).waitFor();
+  assert.doesNotMatch(await panel.innerText(), /我喜欢骑行和爬山|测试用的更正/);
+  await page.getByLabel('选择画像成员').selectOption({index:1});
+  await panel.getByText('我喜欢羽毛球',{exact:true}).waitFor();
+  assert.doesNotMatch(await panel.innerText(), /我喜欢骑行和爬山|测试用的更正/);
+  await panel.getByText('我喜欢羽毛球',{exact:true}).click();
+  await btn('在聊天中查看').click();
+  await page.locator('.message-row.is-focused',{hasText:'羽毛球'}).waitFor();
+  console.log('OK dual portraits, group isolation, note, original and timeline jump');
+}
 async function run() {
   write();
   console.log('QA folder', dir);
   await open();
   assert.equal((await ws()).messages.length, 0);
+  await windowChecks();
   await btn('批量导入').click();
   await page.getByRole('checkbox', { name: /其他会话/ }).click();
   await btn('读取并预览').click();
@@ -56,6 +123,7 @@ async function run() {
   await page.locator('.message-row').first().waitFor();
   assert.equal((await ws()).messages.length, 132);
   console.log('OK batch import and conversation selection');
+  await portraits();
   await page.keyboard.press('Control+k');
   await page.getByLabel('搜索全部消息').fill('合同 海棠');
   await page.locator('.sy-hit', { hasText: '合同金额' }).first().waitFor();
@@ -111,6 +179,7 @@ async function run() {
   await open();
   const saved = await ws();
   assert.equal(saved.messages.length,133);
+  assert.equal(saved.chatPortraits[0].note,'测试用的更正');
   assert.equal(saved.wechatSync,undefined);
   assert.ok(saved.tasks.find(t => t.id === first.id && t.title === '核对项目合同'));
   await go('提问');
@@ -145,6 +214,7 @@ async function run() {
   await btn('选择备份文件并恢复').click();
   await page.getByRole('dialog').waitFor({state:'hidden'});
   assert.equal((await ws()).messages.length,133);
+  assert.equal((await ws()).chatPortraits[0].note,'测试用的更正');
   console.log('OK cancel, clear app copies, unchanged external files, restore from blank workspace');
   assert.deepEqual(errors, []);
   console.log('OK restart and consent expiry. No renderer errors.');

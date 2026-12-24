@@ -31,6 +31,7 @@ export interface AppContextValue {
   reportPreset: ReportPreset | null;
   askPrompt: string;
   refresh: () => Promise<Workspace>;
+  updatePortraits?: (portraits: NonNullable<Workspace['chatPortraits']>) => void;
   refreshSettings: () => Promise<void>;
   navigate: (page: Page, options?: NavOptions) => void;
   setActiveChatId: (id: string) => void;

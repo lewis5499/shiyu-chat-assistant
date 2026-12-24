@@ -32,6 +32,7 @@ import {
   Smile,
   Sparkles,
   Timer,
+  UsersRound,
   WandSparkles,
   X,
 } from 'lucide-react';
@@ -70,7 +71,9 @@ import type { ChatDigest, ChatSummaryProgress, Message, ReplyResult } from '../.
 import ChatCorrectionModal from '../modals/ChatCorrectionModal';
 import ChatMemoryMap from './ChatMemoryMap';
 
-type ChatTab = 'timeline' | 'memory' | 'map' | 'insights';
+import { PersonPreview, PortraitPanel, usePeople } from './ChatPeople';
+
+type ChatTab = 'people' | 'timeline' | 'memory' | 'map' | 'insights';
 
 export default function Chats() {
   const app = useApp();
@@ -95,10 +98,12 @@ export default function Chats() {
     if (!context) return messages;
     return contextDeltaMessages(messages, context);
   }, [messages, context]);
+  const people = usePeople(chat, messages, workspace.chatPortraits);
   const latestDigest = digests[0];
 
   useEffect(() => {
     setTab('timeline');
+    people.setSelf(false);
     setReplyOpen(false);
     setLightbox(null);
     setCorrectionOpen(false);
@@ -195,11 +200,13 @@ export default function Chats() {
           <div className="tabs">
             <button className={tab === 'timeline' ? 'active' : ''} onClick={() => setTab('timeline')}><MessageCircle size={14} /> 聊天记录</button>
             <button className={tab === 'memory' ? 'active' : ''} onClick={() => setTab('memory')}><BookOpen size={14} /> 聊天总结 <span className="tab-count">{digests.length}</span></button>
+            <button className={tab === 'people' ? 'active' : ''} onClick={() => setTab('people')}><UsersRound size={14} /> 人物画像</button>
             <button className={tab === 'map' ? 'active' : ''} onClick={() => setTab('map')}><Network size={14} /> 记忆导图</button>
             <button className={tab === 'insights' ? 'active' : ''} onClick={() => setTab('insights')}><BrainCircuit size={14} /> 统计分析</button>
           </div>
         </div>
 
+        {tab === 'people' ? <PortraitPanel key={JSON.stringify([chat.id, people.active.id])} people={people}/> : (
         <div className="chat-layout">
           <div className="chat-main">
             {tab === 'timeline' && (
@@ -217,6 +224,8 @@ export default function Chats() {
             {tab === 'insights' && <ChatInsights messages={messages} chatColor={chat.color} />}
           </div>
           <ChatInspector
+            people={people}
+            openPeople={() => setTab('people')}
             chat={chat}
             context={context}
             messages={messages}
@@ -227,7 +236,7 @@ export default function Chats() {
             busy={busy}
             pending={pending.length}
           />
-        </div>
+        </div>)}
       </div>
 
       <Modal
@@ -526,6 +535,8 @@ function ChatMemory({
 }
 
 function ChatInspector({
+  people,
+  openPeople,
   chat,
   context,
   messages,
@@ -536,6 +547,8 @@ function ChatInspector({
   busy,
   pending,
 }: {
+  people: ReturnType<typeof usePeople>;
+  openPeople: () => void;
   chat: NonNullable<ReturnType<typeof useApp>['workspace']['chats'][number]>;
   context: ReturnType<typeof useApp>['workspace']['contexts'][string] | undefined;
   messages: Message[];
@@ -562,14 +575,12 @@ function ChatInspector({
             <p className="inspector-empty">总结后会显示在这里</p>
           )}
         </section>
-        <section className="inspector-section">
-          <h4>关于你</h4>
-          {context?.selfSummary ? (
-            <div className="rolling-summary self-summary">{context.selfSummary}</div>
-          ) : (
-            <p className="inspector-empty">还没有关于你的总结。手动总结新消息时会补上，或点「纠偏」添加。</p>
-          )}
-        </section>
+        <PersonPreview people={people} self={false} open={openPeople}/>
+        <PersonPreview people={people} self={true} open={openPeople}/>
+        {context?.selfSummary && <details className="person-legacy">
+          <summary>之前的「关于你」总结</summary>
+          <div className="rolling-summary self-summary">{context.selfSummary}</div>
+        </details>}
         <section className="inspector-section">
           <h4>长期记忆 <span>{context?.facts.length || 0}</span></h4>
           {context?.facts?.length ? (

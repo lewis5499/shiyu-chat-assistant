@@ -32,3 +32,11 @@ media.previous-*
 Thumbs.db
 Desktop.ini
 .test-data*
+
+# Local signing material and provider credentials
+*.p12
+*.pfx
+*.p8
+*.key
+.env
+.env.*

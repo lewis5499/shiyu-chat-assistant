@@ -948,6 +948,7 @@ export function commitParsedImport(
     workspace.demo = false;
     workspace.createdAt = now;
     delete workspace.selfPortrait;
+    delete workspace.chatPortraits;
     delete workspace.demoExplicit;
     delete workspace.wechatSync;
   }

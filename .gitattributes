@@ -12,3 +12,4 @@
 *.png binary
 *.zip binary
 *.cmd text eol=crlf
+*.sh text eol=lf

@@ -8,11 +8,11 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const release = path.join(root, 'release');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-const prefix = `ShiYu-${pkg.version}-`;
+const prefix = `ShiYu-${pkg.version}-universal.`;
 const files = fs.existsSync(release)
   ? fs.readdirSync(release).filter((name) => name.startsWith(prefix) && /\.(dmg|zip)$/i.test(name)).sort()
   : [];
-if (!files.some((name) => name.endsWith('.dmg'))) {
+if (!files.includes(prefix + 'dmg') || !files.includes(prefix + 'zip')) {
   throw new Error('没有找到 macOS 的 .dmg。请先在 macOS 上运行 npm run dist:mac。');
 }
 

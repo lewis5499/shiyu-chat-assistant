@@ -1,7 +1,7 @@
 {
   "name": "shiyu-chat-assistant",
   "productName": "拾语",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "拾语 · 本地优先的 QQ / 微信聊天总结与工作进展助手",
   "author": "lewis5499",
   "license": "MIT",
@@ -19,7 +19,8 @@
     "qa:release": "node scripts/qa-release.cjs",
     "test:watch": "vitest",
     "dist": "npm run build && electron-builder --win nsis portable --publish never && node scripts/package-assets.mjs",
-    "dist:mac": "npm run build && electron-builder --mac --universal --publish never && node scripts/package-mac.mjs",
+    "dist:mac": "npm run build && bash scripts/build-mac.sh adhoc",
+    "dist:mac:signed": "npm run build && bash scripts/build-mac.sh developer-id",
     "dist:mac:dir": "npm run build && electron-builder --mac --universal --dir --publish never",
     "dist:dir": "npm run build && electron-builder --win dir"
   },

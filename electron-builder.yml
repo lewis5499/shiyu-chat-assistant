@@ -17,10 +17,10 @@ extraResources:
     to: demo-media
   - from: build/icon.png
     to: icon.png
-extraFiles:
-  - from: 启动拾语-兼容模式.cmd
-    to: 启动拾语-兼容模式.cmd
 win:
+  extraFiles:
+    - from: 启动拾语-兼容模式.cmd
+      to: 启动拾语-兼容模式.cmd
   executableName: ShiYu
   icon: build/icon.ico
   requestedExecutionLevel: asInvoker
@@ -49,7 +49,7 @@ mac:
   extendInfo:
     CFBundleDisplayName: 拾语
     CFBundleName: ShiYu
-    LSMinimumSystemVersion: "11.0"
+    LSMinimumSystemVersion: "13.0"
 dmg:
   title: 拾语 ${version}
   icon: build/icon.icns

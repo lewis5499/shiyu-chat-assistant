@@ -1,3 +1,5 @@
+import type { PersonPortrait, PortraitAction } from './people';
+
 export type Platform = 'wechat' | 'qq' | 'other';
 export type ChatKind = 'private' | 'group';
 export type MessageType =
@@ -314,6 +316,7 @@ export interface Workspace {
   wechatSync?: WechatSyncState;
   /** Cross-chat self-growth portrait, generated on explicit user action. */
   selfPortrait?: SelfPortraitDoc;
+  chatPortraits?: PersonPortrait[];
   createdAt: number;
   updatedAt: number;
 }
@@ -562,6 +565,7 @@ export interface ShiYuAPI {
   bootstrap(): Promise<BootstrapData>;
   getWorkspace(): Promise<Workspace>;
   generateSummary(req: SummaryRequest): Promise<SummaryResponse>;
+  changePortrait(req: PortraitAction): Promise<PersonPortrait[]>;
   summarizeChat(req: ChatSummaryRequest): Promise<ChatSummaryResponse>;
   removeQuestion(id: string): Promise<Workspace>;
   sendQuestion(req: AskRequest): Promise<QAEntry>;
@@ -609,6 +613,7 @@ export interface ShiYuAPI {
   minimizeWindow(): Promise<void>;
   toggleMaximizeWindow(): Promise<void>;
   closeWindow(): Promise<void>;
+  onWindowState(listener: (state: { maximized: boolean; fullscreen: boolean; minimized: boolean }) => void): () => void;
   getWindowState(): Promise<{ maximized: boolean; fullscreen: boolean; minimized?: boolean; visible?: boolean; tray?: boolean }>;
   mediaUrl(mediaRef: string): string;
   openMedia(mediaRef: string): Promise<void>;

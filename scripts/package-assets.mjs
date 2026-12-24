@@ -16,11 +16,11 @@ if (!fs.existsSync(path.join(unpacked, 'ShiYu.exe'))) {
 
 for (const target of [release, unpacked]) {
   fs.copyFileSync(path.join(root, launcher), path.join(target, launcher));
-  const guide = fs.readFileSync(path.join(root, 'docs', 'README-1.1.md'), 'utf8')
-    .replace('](SHIYU-1.1.md)', '](docs/SHIYU-1.1.md)').replace('](../LICENSE)', '](LICENSE)');
+  const guide = fs.readFileSync(path.join(root, 'docs', 'README-1.2.md'), 'utf8')
+    .replace('](SHIYU-1.2.md)', '](docs/SHIYU-1.2.md)').replace('](../LICENSE)', '](LICENSE)');
   fs.writeFileSync(path.join(target, 'README.md'), guide, 'utf8');
   fs.mkdirSync(path.join(target, 'docs'), { recursive: true });
-  fs.copyFileSync(path.join(root, 'docs', 'SHIYU-1.1.md'), path.join(target, 'docs', 'SHIYU-1.1.md'));
+  fs.copyFileSync(path.join(root, 'docs', 'SHIYU-1.2.md'), path.join(target, 'docs', 'SHIYU-1.2.md'));
   fs.copyFileSync(path.join(root, 'LICENSE'), path.join(target, 'LICENSE'));
 }
 

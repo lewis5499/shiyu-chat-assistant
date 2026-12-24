@@ -129,12 +129,12 @@ export default function App() {
 
   useEffect(() => {
     let alive = true;
-    const sync = () => {
-      window.shiyu.getWindowState().then((state) => { if (alive) setWindowMaximized(state.maximized); }).catch(() => { /* ignore */ });
+    const sync = (state: { maximized: boolean; fullscreen: boolean; minimized?: boolean }) => {
+      if (alive && !state.minimized) setWindowMaximized(state.maximized || state.fullscreen);
     };
-    sync();
-    window.addEventListener('resize', sync);
-    return () => { alive = false; window.removeEventListener('resize', sync); };
+    const stop = window.shiyu.onWindowState(sync);
+    void window.shiyu.getWindowState().then(sync).catch(() => {});
+    return () => { alive = false; stop(); };
   }, []);
 
   useEffect(() => {
@@ -142,11 +142,8 @@ export default function App() {
   }, [windowMaximized]);
 
   async function toggleMaximized() {
-    await window.shiyu.toggleMaximizeWindow();
-    try {
-      const state = await window.shiyu.getWindowState();
-      setWindowMaximized(state.maximized);
-    } catch { /* ignore */ }
+    try { await window.shiyu.toggleMaximizeWindow(); }
+    catch { toast('切换窗口大小失败，请重试。', 'error'); }
   }
 
   useEffect(() => {
@@ -257,6 +254,7 @@ export default function App() {
       askPrompt,
       refresh,
       refreshSettings,
+      updatePortraits: (chatPortraits) => setWorkspace(ws => ws && ({ ...ws, chatPortraits })),
       navigate,
       setActiveChatId,
       setReportPreset,
@@ -301,14 +299,14 @@ export default function App() {
         <header
           className="titlebar"
           onDoubleClick={(event) => {
-            if (!(event.target as HTMLElement).closest('button')) void toggleMaximized();
+            if (!(event.target as HTMLElement).closest('button, .traffic-lights, .titlebar-actions')) void toggleMaximized();
           }}
         >
           <div className="traffic-lights" role="group" aria-label="窗口控制">
             <button type="button" className="traffic-light close" aria-label="关闭窗口" title="关闭" onClick={() => { void window.shiyu.closeWindow(); }}>
               <X size={8} strokeWidth={3} />
             </button>
-            <button type="button" className="traffic-light minimize" aria-label="最小化到托盘" title="最小化到托盘" onClick={() => { void window.shiyu.minimizeWindow(); }}>
+            <button type="button" className="traffic-light minimize" aria-label="最小化" title="最小化" onClick={() => { void window.shiyu.minimizeWindow(); }}>
               <Minus size={8} strokeWidth={3} />
             </button>
             <button type="button" className="traffic-light maximize" aria-label={windowMaximized ? '还原窗口' : '最大化'} title={windowMaximized ? '还原窗口' : '最大化'} onClick={() => { void toggleMaximized(); }}>

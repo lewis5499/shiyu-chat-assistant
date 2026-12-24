@@ -47,6 +47,7 @@ const contents = Object.assign(new EventEmitter(), {mainFrame:{},setWindowOpenHa
 const event = {sender:contents,senderFrame:contents.mainFrame};
 let api;
 const electron = {
+  screen:{getCursorScreenPoint:()=>({x:0,y:0}), getDisplayNearestPoint:()=>({workAreaSize:{width:1440,height:900}})},
   app, Menu:{setApplicationMenu:noop,buildFromTemplate:noop},
   protocol:{registerSchemesAsPrivileged:noop,handle:noop},safeStorage:{isEncryptionAvailable:()=>false},
   BrowserWindow:class extends EventEmitter { webContents=contents; loadFile() {} isDestroyed(){return false;} },

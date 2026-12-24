@@ -8,6 +8,7 @@ import {
   net,
   protocol,
   safeStorage,
+  screen,
   shell,
   Tray,
   type MenuItemConstructorOptions,
@@ -65,6 +66,8 @@ import {
 import { Worker } from 'node:worker_threads';
 import { chatKey, fileSignature, filterExport, verifySelection, type ExportSelection } from './exportFiles';
 import { formatFullDateTime } from '../shared/periods';
+import { changePortrait } from './personPortrait';
+import type { PortraitAction } from '../shared/people';
 import { generateDeepSeekSelfPortraitInWorkspace } from './selfPortraitAI';
 
 protocol.registerSchemesAsPrivileged([
@@ -341,6 +344,13 @@ function registerIpc(): void {
     if (!result.reused) syncContextsAfterReport(ws, period, scopeKey, now);
     store.replaceWorkspace(ws);
     return result;
+  });
+
+  registerWorkspaceHandler('chat:portrait', async (req: PortraitAction) => {
+    const ws = store.getWorkspace();
+    const chatPortraits = await changePortrait(ws, req, req.action === 'generate' ? aiConfig() : null);
+    store.replaceWorkspace({ ...ws, chatPortraits });
+    return chatPortraits;
   });
 
   registerWorkspaceHandler('chat:summarize', async (req: ChatSummaryRequest) => {
@@ -797,7 +807,9 @@ function registerIpc(): void {
 
   registerHandler('window:toggle-maximize', () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    if (mainWindow.isMaximized()) mainWindow.unmaximize();
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    if (mainWindow.isFullScreen()) mainWindow.setFullScreen(false);
+    else if (mainWindow.isMaximized()) mainWindow.unmaximize();
     else mainWindow.maximize();
   });
 
@@ -805,16 +817,15 @@ function registerIpc(): void {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
   });
 
-  registerHandler('window:state', () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return { maximized: false, fullscreen: false, minimized: false, visible: false, tray: !!tray };
-    return {
-      maximized: mainWindow.isMaximized(),
-      fullscreen: mainWindow.isFullScreen(),
-      minimized: mainWindow.isMinimized(),
-      visible: mainWindow.isVisible(),
-      tray: !!tray,
-    };
-  });
+  registerHandler('window:state', readWindowState);
+}
+
+function readWindowState() {
+  const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+  return {
+    maximized: !!win?.isMaximized(), fullscreen: !!win?.isFullScreen(),
+    minimized: !!win?.isMinimized(), visible: !!win?.isVisible(), tray: !!tray,
+  };
 }
 
 // Only the current session holds user-chosen paths. A backup can never authorize reads.
@@ -920,15 +931,19 @@ function createTray(): void {
 }
 
 function createWindow(): void {
+  // Transparent frameless windows do not reliably support native zoom and resizing.
+  const { width, height } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workAreaSize;
   const win = new BrowserWindow({
-    width: 1480,
-    height: 940,
-    minWidth: 1180,
-    minHeight: 760,
+    width: Math.min(1480, Math.floor(width * 0.94)),
+    height: Math.min(940, Math.floor(height * 0.94)),
+    minWidth: Math.min(1024, Math.floor(width * 0.94)),
+    minHeight: Math.min(640, Math.floor(height * 0.94)),
     show: false,
     frame: false,
-    transparent: true,
-    backgroundColor: '#00000000',
+    resizable: true,
+    minimizable: true,
+    maximizable: true,
+    backgroundColor: '#eef2f7',
     hasShadow: true,
     roundedCorners: true,
     title: '拾语 · 聊天工作台',
@@ -946,13 +961,20 @@ function createWindow(): void {
   win.once('ready-to-show', () => {
     win.show();
   });
-  win.on('minimize', () => {
-    // Electron's minimize event cannot be cancelled; once it fires, hide the
-    // window and remove its taskbar button so it lives in the tray instead.
-    // The window (and export tracking) stays alive; reopen from tray or by
-    // launching 拾语 a second time.
-    hideMainWindowToTray();
-  });
+  // Normal minimize must keep the taskbar / Dock entry. Only the tray menu hides it.
+  const publishState = () => {
+    if (win !== mainWindow || win.isDestroyed() || win.webContents.isDestroyed()) return;
+    win.webContents.send('window:state-changed', readWindowState());
+  };
+  win.on('maximize', publishState);
+  win.on('unmaximize', publishState);
+  win.on('minimize', publishState);
+  win.on('restore', publishState);
+  win.on('enter-full-screen', publishState);
+  win.on('leave-full-screen', publishState);
+  win.on('show', publishState);
+  win.on('hide', publishState);
+  win.on('resized', publishState);
   win.on('closed', () => {
     if (mainWindow === win) mainWindow = null;
   });
