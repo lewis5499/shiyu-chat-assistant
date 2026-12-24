@@ -323,3 +323,44 @@ describe('chat corrections: AI dialog rewrites all fields and keeps feedback for
     expect(ws.contexts.c_fix.selfSummary).toContain('最近在准备考试');
   });
 });
+
+describe('clear app data: only the app copy is deleted', () => {
+  it('clears workspace, backup and copied media, keeps settings, and never touches external WeChat or exported files', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shiyu-clear-main-'));
+    tempDirs.push(dir);
+    const dataDir = path.join(dir, 'appdata');
+    const store = new AppStore({ dataDir, demoMediaSourceDir: DEMO_MEDIA, now: NOW });
+    store.init();
+    const ws = store.getWorkspace();
+    ws.chats.push({ id: 'c_local_copy', platform: 'wechat', name: '拾语里的副本', kind: 'private', category: 'personal', color: '#3678ee' });
+    ws.messages.push({ id: 'm_local_copy', chatId: 'c_local_copy', senderId: 'self', senderName: '我', isSelf: true, timestamp: NOW, type: 'text', text: '只存在拾语里的副本' });
+    store.save();
+    const mediaFile = path.join(store.mediaDir, 'copied.jpg');
+    fs.mkdirSync(store.mediaDir, { recursive: true });
+    fs.writeFileSync(mediaFile, 'app-copy');
+    store.updateSettings({ provider: 'ollama', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', ollamaBaseUrl: 'http://127.0.0.1:11434', ollamaModel: 'qwen3:8b', maskBeforeSend: true });
+
+    // These stand in for original WeChat files and a user-exported archive that
+    // live outside the app data directory. clearAll must never touch them.
+    const externalWechat = path.join(dir, 'WeChatFiles', 'wxid_x', 'db_storage', 'message.db');
+    fs.mkdirSync(path.dirname(externalWechat), { recursive: true });
+    fs.writeFileSync(externalWechat, 'ORIGINAL-WECHAT-DATA');
+    const exportedZip = path.join(dir, 'exports', 'archive.zip');
+    fs.mkdirSync(path.dirname(exportedZip), { recursive: true });
+    fs.writeFileSync(exportedZip, 'ORIGINAL-EXPORT');
+
+    const after = store.clearAll();
+    expect(after.chats).toHaveLength(0);
+    expect(after.messages).toHaveLength(0);
+    expect(after.contexts).toEqual({});
+    expect(fs.existsSync(mediaFile)).toBe(false);
+    expect(fs.readFileSync(externalWechat, 'utf8')).toBe('ORIGINAL-WECHAT-DATA');
+    expect(fs.readFileSync(exportedZip, 'utf8')).toBe('ORIGINAL-EXPORT');
+    expect(store.getPublicSettings().provider).toBe('ollama');
+    expect(store.getPublicSettings().ollamaModel).toBe('qwen3:8b');
+    const backup = JSON.parse(fs.readFileSync(store.workspaceBackupPath, 'utf8'));
+    expect(backup.chats).toHaveLength(0);
+    expect(backup.messages).toHaveLength(0);
+    expect(validateWorkspace(structuredClone(after))).toBeTruthy();
+  });
+});

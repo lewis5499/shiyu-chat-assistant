@@ -170,12 +170,13 @@ API Key 只在本机保存（优先使用 Electron `safeStorage` 的 Windows 加
 - 媒体：`%APPDATA%\ShiYu\workspace\media`；
 - 自动备份：每次保存时同步写入 `workspace.backup.json`；启动时若主文件损坏，会先用自动备份恢复。
 - 手工备份：设置 → 本机数据 → 「备份聊天数据」或「从备份恢复」；备份文件是 JSON，不含图片、语音等原文件，完整备份请使用导出 ZIP。
+- **「清空拾语数据」只删拾语自己的副本**：工作区里的聊天/总结/上下文/画像/导图/待办/提问、复制到拾语 `media` 的文件，以及拾语自动备份；**不会删除或修改微信/QQ 的原始聊天记录、微信数据库或你已导出到别处的 ZIP**，AI 设置和 API Key 保留。清空后自动同步会停止；操作不可撤销，先备份。
 
 ## 开发与验证
 
 ```powershell
 npm install
-npm test          # 47 个自动化测试：周期、上下文、DeepSeek Mock、归档、导入、微信本机解析、空工作区、同步/备份、长聊天分段、纠偏、记忆导图、自我画像、Ollama、说话人归属、稳定性与回归
+npm test          # 48 个自动化测试：周期、上下文、DeepSeek Mock、归档、导入、微信本机解析、空工作区、同步/备份、长聊天分段、纠偏、记忆导图、自我画像、Ollama、说话人归属、稳定性与回归
 npm run build     # Vite renderer + esbuild main/preload
 npm run dist      # NSIS 安装包 + 便携版
 npm run dist:mac  # 仅在 macOS 上：Intel + Apple Silicon 通用 DMG 与 ZIP
@@ -183,7 +184,7 @@ npm run dist:mac  # 仅在 macOS 上：Intel + Apple Silicon 通用 DMG 与 ZIP
 
 本次交付已验证：
 
-- TypeScript 严格检查、Vite 生产构建、47 项测试全部通过；
+- TypeScript 严格检查、Vite 生产构建、48 项测试全部通过；
 - Mock DeepSeek 服务端到端测试（总结、问答、回复、单个聊天的增量总结、敏感信息隐藏、已有结果复用）；
 - 归档 ZIP 导出/回导与图片、语音、文件还原；
 - Playwright Electron 界面的 8 个页面（含成长页）、生成总结、修改待办状态、更新聊天总结、回复建议、原始消息弹窗、提问、导出与深色主题；
@@ -201,7 +202,7 @@ npm run dist:mac  # 仅在 macOS 上：Intel + Apple Silicon 通用 DMG 与 ZIP
 - 自动备份：每次 `save()` 同步刷新 `workspace.backup.json`；旧版自动示例和真实备份的迁移不会丢真实记录；
 - 静默安装与安装后版本冒烟、Electron 44 打包产物。
 
-> macOS 构建结果：GitHub Actions 的 `macos-15-intel` runner 已跑通 `npm ci`、47 项测试、Vite 构建、universal 打包和 DMG/ZIP 上传（[macOS 构建 job 159103547180](https://github.com/lewis5499/shiyu-chat-assistant/actions/runs/51484086871/job/159103547180)）。已下载并核对 DMG/ZIP 的 SHA-256，确认 ZIP 内是 `拾语.app` 通用二进制（x64 + arm64）且包含图标与资源；DMG 含 UDIF 尾标识。**未签名、未公证、未在真实 Mac 上人工启动**，首次打开需右键 → 打开。直接读取 Windows 微信本机库和自动同步仅 Windows 4.x 支持；Mac 版请用「选择文件」导入。本机 Ollama 的代码与 Windows 相同，但按要求未在真实 Mac 上测试。详见 [docs/MACOS_BUILD.md](docs/MACOS_BUILD.md) 与 [docs/RELEASE_CHECKSUMS-mac.txt](docs/RELEASE_CHECKSUMS-mac.txt)。
+> macOS 构建结果：GitHub Actions 的 `macos-15-intel` runner 已跑通 `npm ci`、48 项测试、Vite 构建、universal 打包和 DMG/ZIP 上传（[macOS 构建 job 159103547180](https://github.com/lewis5499/shiyu-chat-assistant/actions/runs/51484086871/job/159103547180)）。已下载并核对 DMG/ZIP 的 SHA-256，确认 ZIP 内是 `拾语.app` 通用二进制（x64 + arm64）且包含图标与资源；DMG 含 UDIF 尾标识。**未签名、未公证、未在真实 Mac 上人工启动**，首次打开需右键 → 打开。直接读取 Windows 微信本机库和自动同步仅 Windows 4.x 支持；Mac 版请用「选择文件」导入。本机 Ollama 的代码与 Windows 相同，但按要求未在真实 Mac 上测试。详见 [docs/MACOS_BUILD.md](docs/MACOS_BUILD.md) 与 [docs/RELEASE_CHECKSUMS-mac.txt](docs/RELEASE_CHECKSUMS-mac.txt)。
 
 详见 [docs/TEST_REPORT.md](docs/TEST_REPORT.md)。
 

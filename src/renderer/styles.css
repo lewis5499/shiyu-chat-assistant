@@ -1516,7 +1516,7 @@ textarea { resize: vertical; line-height: 1.65; }
 .about-card span { color: var(--muted); font-size: 10px; line-height: 1.5; }
 .about-card small { color: var(--faint); font-size: 9.5px; line-height: 1.5; }
 .about-card small.about-copyright { color: var(--secondary); font-size: 10px; line-height: 1.55; margin-top: 3px; letter-spacing: 0.05px; }
-.confirm-body { color: var(--secondary); font-size: 12.5px; line-height: 1.85; }
+.confirm-body { color: var(--secondary); font-size: 12.5px; line-height: 1.85; white-space: pre-line; }
 
 /* ---------- Import & evidence modals ---------- */
 .import-footer-note { display: inline-flex; align-items: center; gap: 4px; color: var(--faint); font-size: 10px; }

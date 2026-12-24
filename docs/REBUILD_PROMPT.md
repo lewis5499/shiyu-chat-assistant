@@ -86,7 +86,7 @@ tools/wechat-local/   wcdb-key-tool（保留其 README/LICENSE）
 - **成长 Growth**：跨聊天自我画像页（详见 6.5）。
 - **提问 Ask**：选择时间范围与聊天范围，提问，引用来源，点引用回原文；追问；历史记录；本地与 AI 两种模式清晰标识。
 - **导出与导入 Export**：导出范围、媒体/报告选项、ZIP 生成；文件导入/归档回导；导出记录。
-- **设置 Settings**：AI 模型设置（DeepSeek / 本机 Ollama 两个 provider tab）；数据目录、示例、备份/恢复、清空；微信自动同步开关；关于卡（版本、个人独立开发、版权、Author）。设置保存后「保存并测试连接」显示结果。
+- **设置 Settings**：AI 模型设置（DeepSeek / 本机 Ollama 两个 provider tab）；数据目录、示例、备份/恢复、「清空拾语数据」（只清拾语副本、不影响微信/QQ 原始数据，确认文案写清边界与不可撤销）；微信自动同步开关；关于卡（版本、个人独立开发、版权、Author）。设置保存后「保存并测试连接」显示结果。
 
 ### 3.4 版权署名（精确要求）
 
@@ -120,6 +120,7 @@ tools/wechat-local/   wcdb-key-tool（保留其 README/LICENSE）
 - 存储：原子写（临时文件 + rename）；每次 `save()` 同步写 `workspace.backup.json`；主文件损坏时尝试备份并保留 `.broken-<时间>`；缺主文件可从备份恢复；`validateWorkspace` 严格验证所有数组/字段/可选新字段，拒绝非法结构，但必须兼容旧数据（缺 `coveredMessageIds`、无 `selfSummary`、无 `correctionNotes`、无 `memoryMap/selfPortrait`、旧 `wechatSync` 等都能读）。`normalizeWorkspace` 补齐空数组；未知可选字段不要丢失（如生成 summary 后保留 `memoryMap`、correction 字段）。
 - 数据上限/防膨胀：摘要/证据数量有上限；digest 历史不能无限增长（`capWorkspaceDigests`，建议按聊天保留最近 N 条但保留最新）；rollingSummary 约 2400–3000 字；facts 约 24–30 条；correctionTurns 最多 40，notes 最多 30；memoryMap 最多约 140 节点、深度 ≤5、每层 ≤8 子节点；自我画像最多 10 个聊天来源。
 - 所有数据示例、测试、截图必须虚构；不要在仓库里出现真实聊天/真实姓名/wxid/API Key。
+- **「清空拾语数据 / clearAll」的边界**：只清空拾语自己的 `workspace.json` 内容、清空拾语 `media/` 里复制进来的媒体、用 `save()` 把 `workspace.backup.json` 覆盖为空工作区；保留 `settings.json`（provider/API Key/模型）与外部文件。**绝对不能读取、删除或修改微信客户端/微信数据库（`xwechat_files`）、QQ 原始记录、手机记录或用户已导出到其他目录的 ZIP/文件。** `workspace:clear` 处理里调用 `clearAll()` 后只 `restartWechatAutoSync()`（新工作区没有 `wechatSync`，自动同步因此停止）。设置页确认文案必须明确：“只会删除拾语自己保存的副本……不会删除或修改微信/QQ 的原始聊天记录和微信数据库文件，也不会删除你已导出到别处的归档 ZIP”；操作不可撤销，建议先备份。写一条自动化测试：构造拾语工作区+复制媒体+Ollama 设置+外部 sentinel 微信数据库/导出 ZIP，调用 `clearAll()` 后断言工作区/备份/拾语媒体清空、设置保留、外部文件逐字节未变、`validateWorkspace` 通过。
 
 ---
 
@@ -225,12 +226,12 @@ tools/wechat-local/   wcdb-key-tool（保留其 README/LICENSE）
 
 ## 8. 测试、QA 与验收
 
-必须写并跑通自动化测试（约 47 项，8 个文件；全部合成数据）：
+必须写并跑通自动化测试（约 48 项，8 个文件；全部合成数据）：
 1. `tests/deepseek.test.ts`（~7）：DeepSeek 模型名/思考 payload、JSON、mock 总结/问答/回复、脱敏、模型迁移、错误；
 2. `tests/engine.test.ts`（~8）：本地摘要/检索/回复/情绪口径；
 3. `tests/archive-import.test.ts`（~5）：导出→回导、媒体、格式解析；
 4. `tests/wechat-local.test.ts`（~3）：FTS、占位、身份、时间范围（用合成/脱敏 fixture，不能依赖真实微信数据）；
-5. `tests/review-regressions.test.ts`（~8）：脱敏覆盖、覆盖区间、超长分段、引用、严格校验、备份恢复、纠偏对话（Mock AI 按反馈重写全部字段 + 纠偏进入下一轮总结 prompt）；
+5. `tests/review-regressions.test.ts`（~9）：脱敏覆盖、覆盖区间、超长分段、引用、严格校验、备份恢复、纠偏对话（Mock AI 按反馈重写全部字段 + 纠偏进入下一轮总结 prompt）、清空数据只删拾语副本且不动外部微信/导出文件；
 6. `tests/robustness.test.ts`（~11）：重复请求、坏工作区恢复、8,000 条一天、210 轮连续更新、渲染崩溃、上限/性能；
 7. `tests/growth-map-ollama.test.ts`（~3）：本地导图多维、Mock AI 导图生成 + 叶子展开 + 后续 summary 保留 memoryMap、跨聊天自我画像全部字段/校验、Ollama 原生请求/模型/连接测试/旧版 think 回退/设置持久化。
 8. `tests/speaker-attribution.test.ts`（2）：逐行【本人（你）】/【对方】标签、短句交替时的硬规则、总结/回复/纠偏/检索证据 prompt 均带说话人归属规则。
@@ -241,7 +242,7 @@ tools/wechat-local/   wcdb-key-tool（保留其 README/LICENSE）
   - 设置 provider 切换、读取本机模型、连接成功提示、bootstrap settings 持久化；
   - `qa-controls.cjs` 自定义控件/无原生控件、`qa-flows.cjs` 页面流程、`qa-screens.cjs` 截图、`qa-empty.cjs` 空工作区/示例导入（示例消息随当前时间生成 400–700，午夜后与刷新前一致；不要硬编码 515）。
 - **Windows 真实 Ollama 验收**（如目标机器安装 Ollama；这是必须实测的）：本机 `qwen3:8b`（5.2GB）或等价小模型，`ollama list`、`http://127.0.0.1:11434/api/tags`；设置切到本机 Ollama → 读取本机模型 → 选 qwen3:8b → 保存并测试连接（成功）；用真实模型至少跑通：回复建议（约 10–20 秒，3 条带思路/注意）、记忆导图（约 40–60 秒，7 个维度/约 30 节点）；记录耗时、无错误；测试用数据副本，不动真实工作区。预期参考结果（不是硬编码）：回复 11 秒、导图 46 秒/7 维/30 节点。
-- **macOS**：不要求在真实 Mac 上测 Ollama（按用户要求）；GitHub Actions macOS runner 跑 `npm ci` + 47 项测试 + build + universal DMG/ZIP；下载校验 SHA-256、检查 `.app` 内 Mach-O universal、icon、Info.plist 等；明确未签名/未公证、未真机人工验收。
+- **macOS**：不要求在真实 Mac 上测 Ollama（按用户要求）；GitHub Actions macOS runner 跑 `npm ci` + 48 项测试 + build + universal DMG/ZIP；下载校验 SHA-256、检查 `.app` 内 Mach-O universal、icon、Info.plist 等；明确未签名/未公证、未真机人工验收。
 - 验收清单：空白启动成立；导入→总结→纠偏→导图→画像→回复→提问→导出→重导入全链路；自动同步不乱调 AI；所有 AI 手动触发；无真实数据泄露；无原生控件；主题/最大化/最小化；错误不覆盖旧数据；关闭/重启持久化；两个 provider 都能用；Windows 与 Mac 构建通过。
 
 ---
@@ -274,7 +275,7 @@ tools/wechat-local/   wcdb-key-tool（保留其 README/LICENSE）
 
 ## 11. 交付前最终自检（逐项勾选）
 
-- [ ] 空启动 + 示例导入；所有页面无 console error/崩溃；`npx tsc --noEmit` 通过；`npm test` 约 47 项通过。
+- [ ] 空启动 + 示例导入；所有页面无 console error/崩溃；`npx tsc --noEmit` 通过；`npm test` 约 48 项通过。
 - [ ] 冷启动后，不点击任何 AI 按钮时无任何模型请求（测试记录 0 次）；点发反馈/总结/导图/画像/回复等方式调用次数与预期一致。
 - [ ] 长聊天总结不报超长错误，分段/合并/最终进度可见，覆盖所有消息；关于你/纠偏优先级/证据 ID 验证通过。
 - [ ] 纠偏 AI 对话完整重写全部字段；多轮 turns 保留；后续总结仍带入；失败不污染旧数据。

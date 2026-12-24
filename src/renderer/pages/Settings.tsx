@@ -407,18 +407,18 @@ export default function Settings() {
                   },
               })}><RotateCcw size={14} /> 导入示例数据</button>
                 <button className="btn secondary wide small danger-text" onClick={() => setConfirm({
-                  title: '要清空全部聊天数据吗？',
-        body: '会永久删除这台电脑上的聊天记录、图片、语音、总结、聊天上下文、待办事项和提问记录。AI 模型设置会保留。此操作不能撤销，请确认已经备份重要数据。',
-                  confirmLabel: '清空全部聊天数据',
+                  title: '要清空拾语里的聊天数据吗？',
+        body: '只会删除拾语自己保存的副本：导入/同步的聊天记录、复制到拾语的图片和语音、总结、聊天上下文、待办、提问记录以及拾语的自动备份；AI 模型设置会保留。\n\n不会删除或修改微信/QQ 的原始聊天记录和微信数据库文件，也不会删除你已导出到别处的归档 ZIP。此操作不能撤销，建议先备份。',
+                  confirmLabel: '清空拾语数据',
                   danger: true,
                   action: async () => {
                     await window.shiyu.clearAll();
                     await refresh();
                     setConfirm(null);
-              toast('聊天数据已清空。你可以导入自己的记录，或导入示例数据。', 'info');
+              toast('拾语里的聊天数据已清空；微信/QQ 原始数据未受影响。', 'info');
                     navigate('dashboard');
                   },
-                })}><Trash2 size={14} /> 清空全部聊天数据</button>
+                })} title="只清除拾语保存的副本，不会删除微信/QQ 的原始数据" ><Trash2 size={14} /> 清空拾语数据</button>
               </div>
             </section>
 
