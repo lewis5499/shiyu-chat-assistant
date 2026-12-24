@@ -161,6 +161,7 @@ tools/wechat-local/   wcdb-key-tool（保留其 README/LICENSE）
 - 最终输出 JSON：`headline, summary(150–260字，必须同时写对方和“你”), selfSummary(100–220字，专门写“你”的近况/想法/偏好/计划/情绪/角色), keyPoints[{title,detail,isNew,evidenceIds}], newTopics[], nextFocus[], facts[{text,kind,sourceMessageId}], themes[], rollingSummary, highlights[{text,messageId}]`。证据 ID 必须来自输入；最终 digest 的 keyPoints 无有效证据就丢弃；facts 合并去重（保留最近 ≤30）、themes ≤8、nextFocus ≤3；`selfSummary` 写入 digest 与 `context.selfSummary`（旧 summary 的 selfSummary 可保留）；`context.version` +1；`digest.editedAt` 为手动纠偏标记，不由普通总结设置；`capWorkspaceDigests` 防历史无限增长。
 - **关于你**：分段 prompt 要有一节「用户本人」；merge 时保留/去重 selfNotes；最终 prompt 明确「summary 必须同时写对方和“你”」「没有 selfSummary 就从现有摘要/上下文提炼，不足不要编造」；旧上下文 `selfSummary` 出现在 prior；UI 在总结卡正文下与右栏「关于你」显示；没有时提示可手动总结或纠偏补上。本地摘要没有 selfSummary 时不要伪造。
 - **人工纠偏最高优先级**：`context.correctionNotes` 的每条都要进入之后总结 prompt 的「用户人工纠偏 · 必须遵守」块，明确“与原文/旧摘要冲突时以用户纠偏为准，不得恢复用户已否定的说法”。prior 还要带旧 rollingSummary/selfSummary/近期 facts。
+- **说话人归属（必须做，且要覆盖所有内置 prompt）**：用户反馈短句连续交替时容易把“我”和“她”对调。逐字聊天记录（总结/报告）与提问证据的每一行都必须由程序写入显式角色标签，例如 `[m_...] 12-24 09:31 | 会话 | 【本人（你）】显示名: 内容`、`【对方】显示名: 内容`、`【系统】`；不要只在本人行尾加“（本人）”。抽一个共享常量 `SPEAKER_ATTRIBUTION_RULES`（8 条硬规则）并注入：聊天分段摘要、跨段合并、最终总结、纠偏、周期报告及长报告分段摘要、提问、回复建议、记忆导图生成/展开、自我画像。规则必须包含：标签由程序按 isSelf 写入、优先于语气/称呼/主题；连续短消息逐行判断，绝不按句子长短、语气、称呼（宝宝/哥）、表情、主题或传统性别角色猜；摘要里的“你”只能是【本人（你）】、“对方/TA/她/他”只能是【对方】；selfNotes 与“关于你”只从本人行提取；引用/要点/事实需核对证据行标签；旧摘要/旧上下文与带标签原文冲突时以本次原文为准并改正旧错误，不复制旧错误；用户纠偏里“这句是我说的/你弄反了”最高优先并要连带改所有字段（不只改 reply）；不确定写“未明确/记录中未明确”，不猜。回复 prompt 额外写“要回应的是【对方】最后说的内容，styleSamples 全是你本人过去的话”；纠偏 prompt 要明确“反馈指出归属错了时，currentDigest/currentContext/facts/rollingSummary 所有相关归属一起改正”。测试要覆盖交替短句（如“嗯/好/明天见/好，晚安/晚安”）的逐行标签、规则块，以及总结/回复/提问证据/纠偏 prompt 均包含规则；同时文档声明这只是强约束不是 100% 保证，并告诉用户可用纠偏对话说“这句是我说的/你弄反了”。现有真实数据的 isSelf 标记是好的，不要改数据，只增强 prompt 与输入标签。
 - 本地引擎：无 AI 也可总结（baseline/incremental、规则摘要+事实抽取+进度），保证不调用外网；本地摘要版本与证据合理；UI 不把本地规则伪装成 AI。长聊天在本地直接快速完成。
 - 预算/性能：27,619 条真实消息曾实测约 54 段 + 3 次合并 + 1 次最终 ≈113 秒（Flash，3 段并发）；文档必须写清长聊天 AI 总结消耗 token 与时间；可用本地总结即时完成。
 
@@ -224,7 +225,7 @@ tools/wechat-local/   wcdb-key-tool（保留其 README/LICENSE）
 
 ## 8. 测试、QA 与验收
 
-必须写并跑通自动化测试（约 45 项，7 个文件；全部合成数据）：
+必须写并跑通自动化测试（约 47 项，8 个文件；全部合成数据）：
 1. `tests/deepseek.test.ts`（~7）：DeepSeek 模型名/思考 payload、JSON、mock 总结/问答/回复、脱敏、模型迁移、错误；
 2. `tests/engine.test.ts`（~8）：本地摘要/检索/回复/情绪口径；
 3. `tests/archive-import.test.ts`（~5）：导出→回导、媒体、格式解析；
@@ -232,6 +233,7 @@ tools/wechat-local/   wcdb-key-tool（保留其 README/LICENSE）
 5. `tests/review-regressions.test.ts`（~8）：脱敏覆盖、覆盖区间、超长分段、引用、严格校验、备份恢复、纠偏对话（Mock AI 按反馈重写全部字段 + 纠偏进入下一轮总结 prompt）；
 6. `tests/robustness.test.ts`（~11）：重复请求、坏工作区恢复、8,000 条一天、210 轮连续更新、渲染崩溃、上限/性能；
 7. `tests/growth-map-ollama.test.ts`（~3）：本地导图多维、Mock AI 导图生成 + 叶子展开 + 后续 summary 保留 memoryMap、跨聊天自我画像全部字段/校验、Ollama 原生请求/模型/连接测试/旧版 think 回退/设置持久化。
+8. `tests/speaker-attribution.test.ts`（2）：逐行【本人（你）】/【对方】标签、短句交替时的硬规则、总结/回复/纠偏/检索证据 prompt 均带说话人归属规则。
 - 对最近功能必须有真实/近似端到端验证（Playwright 连 Electron CDP）：
   - Mock AI（本地 HTTP mock，OpenAI 兼容）跑纠偏对话：打开/输入时调用 0 次，发送后恰好 1 次；user+assistant 气泡；预览更新；关闭后卡片已人工纠偏/关于你；workspace 字段；无页面错误；
   - Mock AI 跑记忆导图：本地 7 分支、二级节点可点击增减；AI 生成后节点/维度正确；叶子 AI 再展开；增长页本地基线 + AI 画像全部 section、下一句卡、优势/盲点；全程手动调用次数正确；
@@ -239,7 +241,7 @@ tools/wechat-local/   wcdb-key-tool（保留其 README/LICENSE）
   - 设置 provider 切换、读取本机模型、连接成功提示、bootstrap settings 持久化；
   - `qa-controls.cjs` 自定义控件/无原生控件、`qa-flows.cjs` 页面流程、`qa-screens.cjs` 截图、`qa-empty.cjs` 空工作区/示例导入（示例消息随当前时间生成 400–700，午夜后与刷新前一致；不要硬编码 515）。
 - **Windows 真实 Ollama 验收**（如目标机器安装 Ollama；这是必须实测的）：本机 `qwen3:8b`（5.2GB）或等价小模型，`ollama list`、`http://127.0.0.1:11434/api/tags`；设置切到本机 Ollama → 读取本机模型 → 选 qwen3:8b → 保存并测试连接（成功）；用真实模型至少跑通：回复建议（约 10–20 秒，3 条带思路/注意）、记忆导图（约 40–60 秒，7 个维度/约 30 节点）；记录耗时、无错误；测试用数据副本，不动真实工作区。预期参考结果（不是硬编码）：回复 11 秒、导图 46 秒/7 维/30 节点。
-- **macOS**：不要求在真实 Mac 上测 Ollama（按用户要求）；GitHub Actions macOS runner 跑 `npm ci` + 45 项测试 + build + universal DMG/ZIP；下载校验 SHA-256、检查 `.app` 内 Mach-O universal、icon、Info.plist 等；明确未签名/未公证、未真机人工验收。
+- **macOS**：不要求在真实 Mac 上测 Ollama（按用户要求）；GitHub Actions macOS runner 跑 `npm ci` + 47 项测试 + build + universal DMG/ZIP；下载校验 SHA-256、检查 `.app` 内 Mach-O universal、icon、Info.plist 等；明确未签名/未公证、未真机人工验收。
 - 验收清单：空白启动成立；导入→总结→纠偏→导图→画像→回复→提问→导出→重导入全链路；自动同步不乱调 AI；所有 AI 手动触发；无真实数据泄露；无原生控件；主题/最大化/最小化；错误不覆盖旧数据；关闭/重启持久化；两个 provider 都能用；Windows 与 Mac 构建通过。
 
 ---
@@ -272,7 +274,7 @@ tools/wechat-local/   wcdb-key-tool（保留其 README/LICENSE）
 
 ## 11. 交付前最终自检（逐项勾选）
 
-- [ ] 空启动 + 示例导入；所有页面无 console error/崩溃；`npx tsc --noEmit` 通过；`npm test` 约 45 项通过。
+- [ ] 空启动 + 示例导入；所有页面无 console error/崩溃；`npx tsc --noEmit` 通过；`npm test` 约 47 项通过。
 - [ ] 冷启动后，不点击任何 AI 按钮时无任何模型请求（测试记录 0 次）；点发反馈/总结/导图/画像/回复等方式调用次数与预期一致。
 - [ ] 长聊天总结不报超长错误，分段/合并/最终进度可见，覆盖所有消息；关于你/纠偏优先级/证据 ID 验证通过。
 - [ ] 纠偏 AI 对话完整重写全部字段；多轮 turns 保留；后续总结仍带入；失败不污染旧数据。

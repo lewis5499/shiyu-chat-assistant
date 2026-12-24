@@ -7,6 +7,7 @@ import type {
   Workspace,
 } from '../shared/types';
 import { formatFullDateTime } from '../shared/periods';
+import { SPEAKER_ATTRIBUTION_RULES } from '../shared/speakerRules';
 import { chatJSON, DeepSeekConfig, maskSensitive } from './deepseek';
 
 function cleanText(value: unknown, maxLength: number): string {
@@ -87,6 +88,8 @@ export async function generateDeepSeekSelfPortraitInWorkspace(
     `你是“拾语”的自我成长教练，熟悉非暴力沟通、关系边界与反思性提问，但不做心理诊断、不贴人格或病理标签、不教操控他人的话术。你要基于用户与多个人的聊天总结、关于“你”的总结和长期记忆，生成一份温和、具体、可行动的自我画像与成长建议。只能依据输入，不编造；区分事实与推测，推测要用“可能/看起来/至少从这些总结里”。以用户自己的感受和选择为准。只返回 JSON 对象，不要 Markdown。`,
     `请为「${safe(workspace.selfName || '我', 30)}」生成一份**跨聊天的自我画像与成长分析**。资料是用户和多个聊天对象的既有总结、长期记忆、关于“你”的总结和人工纠偏，不是原始逐字聊天。
 ${source}
+
+${SPEAKER_ATTRIBUTION_RULES}
 
 目标：这个工具服务于用户自己的自我成长。请从多角度归纳：
 - 我在不同关系中是谁、对方是谁：二者身份与互动模式（既看对方，也看“你”的样子）；

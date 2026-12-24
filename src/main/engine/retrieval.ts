@@ -1,4 +1,5 @@
 import type { Chat, Message, QAEntry } from '../../shared/types';
+import { speakerRoleTag } from '../../shared/speakerRules';
 import { SCOPE_STOPWORDS, TOPIC_DEFS } from './lexicon';
 import { tokenize } from './analytics';
 
@@ -203,7 +204,9 @@ export function sourcesAsPrompt(
     const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     const chat = chatNameById.get(m.chatId) || '未知会话';
     const content = m.type === 'text' ? m.text : `[${m.type}] ${m.mediaName || m.text || ''}`;
-    return `[${n}] ${stamp} | ${chat} | ${m.senderName}${m.isSelf ? '（本人）' : ''} | ${content}`;
+    const tag = speakerRoleTag(m);
+    const speaker = tag === '【系统】' ? tag : `${tag}${m.senderName}`;
+    return `[${n}] ${stamp} | ${chat} | ${speaker} | ${content}`;
   });
   return { text: lines.join('\n'), indexToId };
 }

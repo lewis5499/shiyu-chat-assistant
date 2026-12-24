@@ -39,6 +39,7 @@ Git 仓库只保存源码、测试、文档和资源；`node_modules/`、`releas
 - 聊天记录很长时会**自动分段并逐次喂给 AI**：默认按约 45,000 字符/段（最多 3 段并发）让 DeepSeek Flash 做局部记忆摘要，再合并去重、递归压缩为阶段摘要，最后用你选择的模型（`deepseek-flash` 或 `deepseek-v4-pro`）生成最终摘要、长期记忆和跟进事项；顶部按钮会实时显示「分段阅读 12/34」「合并摘要 2/3」等进度。太长无法可靠引用的单条消息会保留开头与消息 ID。
 - **AI 只在你手动触发时调用**：只有点击「总结全部历史消息 / 总结新消息」，或在纠偏对话框点「发送反馈」才会调用 API。自动同步新消息、启动、切换聊天、打开或关闭纠偏对话、只输入文字都不会调用 API，也不会自动分析历史。只有点「发送反馈」才消耗 token。
 - **纠偏对话**：最新总结卡和右侧「聊天上下文」都有「纠偏」入口；打开的是和 AI 的对话框。直接输入想法（例如“这些不是风险，只是玩笑”“我还没决定去杭州，只是在考虑”“多总结我自己的状态”），点「发送反馈」后 AI 会按你的反馈**重写所有内容**——标题、摘要、关于你、要点、新话题、下次聊、长期记忆、常聊话题和上下文摘要一起更新，而不是只补一句备注；对话记录保留，可以继续追问式纠偏。卡片显示「已人工纠偏」；每条反馈以“用户人工纠偏（优先级最高）”保存，并进入之后手动总结的 prompt。发送反馈才会调用 AI、消耗 token；不发送不调用。
+- **说话人归属增强**：逐字记录/提问证据每行都带显式标签 `【本人（你）】`、`【对方】` 或 `【系统】`；总结、纠偏、报告、提问、回复、导图、画像等内置 prompt 都加入「说话人归属硬规则」：逐行按标签判断，不得按语气/称呼/字数/性别猜，短句连续交替尤其如此；`你` 只能是本人、`对方` 只能是对方；旧摘要归属与带标签原文冲突时以原文为准，用户纠偏里的“这句是我说的/你弄反了”最高优先。遇到归属错误可直接在「纠偏」对话框说“这句是我说的”；内置 prompt 是强约束，仍建议核对证据 ID。增强 prompt 全文见 [docs/SPEAKER_ATTRIBUTION_RULES.md](docs/SPEAKER_ATTRIBUTION_RULES.md)。
 - **记忆导图**：聊天页新增「记忆导图」标签。先用已有摘要、关于你和长期记忆本地整理成 7 个可层层展开的维度：时间主线、事件主线、人物与关系、关于你、偏好与习惯、话题脉络、后续跟进（有纠偏时加「人工纠偏」）；每条关系同时看“对方是谁 / 你是谁 / 你们如何互动”。点「AI 生成细致导图」才手动调用 AI，生成 3 层左右的多维导图；叶子节点可点「AI 再展开这一支」继续细化。本地导图不调用 AI。
 - **自我画像与成长**：主导航「成长」页把多个聊天的「关于你」与总结汇成一份跨聊天的自我画像（点按钮手动调用 AI）：优势、社交中可练习的地方、不同关系里的**两个身份**、沟通模式、回复前的思考步骤与角度、思考技术、**下一句可以怎么说**、这周的小练习；没有 AI 时先显示本地基线和通用思考框架。目标是服务你自己的自我成长，不做心理诊断。
 - 周期总结也会保留上一版的内容，再加入新消息，报告中会写明版本和原始消息来源。
@@ -174,7 +175,7 @@ API Key 只在本机保存（优先使用 Electron `safeStorage` 的 Windows 加
 
 ```powershell
 npm install
-npm test          # 45 个自动化测试：周期、上下文、DeepSeek Mock、归档、导入、微信本机解析、空工作区、同步/备份、长聊天分段、纠偏、记忆导图、自我画像、Ollama、稳定性与回归
+npm test          # 47 个自动化测试：周期、上下文、DeepSeek Mock、归档、导入、微信本机解析、空工作区、同步/备份、长聊天分段、纠偏、记忆导图、自我画像、Ollama、说话人归属、稳定性与回归
 npm run build     # Vite renderer + esbuild main/preload
 npm run dist      # NSIS 安装包 + 便携版
 npm run dist:mac  # 仅在 macOS 上：Intel + Apple Silicon 通用 DMG 与 ZIP
@@ -182,7 +183,7 @@ npm run dist:mac  # 仅在 macOS 上：Intel + Apple Silicon 通用 DMG 与 ZIP
 
 本次交付已验证：
 
-- TypeScript 严格检查、Vite 生产构建、45 项测试全部通过；
+- TypeScript 严格检查、Vite 生产构建、47 项测试全部通过；
 - Mock DeepSeek 服务端到端测试（总结、问答、回复、单个聊天的增量总结、敏感信息隐藏、已有结果复用）；
 - 归档 ZIP 导出/回导与图片、语音、文件还原；
 - Playwright Electron 界面的 8 个页面（含成长页）、生成总结、修改待办状态、更新聊天总结、回复建议、原始消息弹窗、提问、导出与深色主题；
@@ -200,7 +201,7 @@ npm run dist:mac  # 仅在 macOS 上：Intel + Apple Silicon 通用 DMG 与 ZIP
 - 自动备份：每次 `save()` 同步刷新 `workspace.backup.json`；旧版自动示例和真实备份的迁移不会丢真实记录；
 - 静默安装与安装后版本冒烟、Electron 44 打包产物。
 
-> macOS 构建结果：GitHub Actions 的 `macos-15-intel` runner 已跑通 `npm ci`、45 项测试、Vite 构建、universal 打包和 DMG/ZIP 上传（[macOS 构建 job 158825836082](https://github.com/lewis5499/shiyu-chat-assistant/actions/runs/51402664140/job/158825836082)）。已下载并核对 DMG/ZIP 的 SHA-256，确认 ZIP 内是 `拾语.app` 通用二进制（x64 + arm64）且包含图标与资源；DMG 含 UDIF 尾标识。**未签名、未公证、未在真实 Mac 上人工启动**，首次打开需右键 → 打开。直接读取 Windows 微信本机库和自动同步仅 Windows 4.x 支持；Mac 版请用「选择文件」导入。本机 Ollama 的代码与 Windows 相同，但按要求未在真实 Mac 上测试。详见 [docs/MACOS_BUILD.md](docs/MACOS_BUILD.md) 与 [docs/RELEASE_CHECKSUMS-mac.txt](docs/RELEASE_CHECKSUMS-mac.txt)。
+> macOS 构建结果：GitHub Actions 的 `macos-15-intel` runner 已跑通 `npm ci`、47 项测试、Vite 构建、universal 打包和 DMG/ZIP 上传（[macOS 构建 job 158825836082](https://github.com/lewis5499/shiyu-chat-assistant/actions/runs/51402664140/job/158825836082)）。已下载并核对 DMG/ZIP 的 SHA-256，确认 ZIP 内是 `拾语.app` 通用二进制（x64 + arm64）且包含图标与资源；DMG 含 UDIF 尾标识。**未签名、未公证、未在真实 Mac 上人工启动**，首次打开需右键 → 打开。直接读取 Windows 微信本机库和自动同步仅 Windows 4.x 支持；Mac 版请用「选择文件」导入。本机 Ollama 的代码与 Windows 相同，但按要求未在真实 Mac 上测试。详见 [docs/MACOS_BUILD.md](docs/MACOS_BUILD.md) 与 [docs/RELEASE_CHECKSUMS-mac.txt](docs/RELEASE_CHECKSUMS-mac.txt)。
 
 详见 [docs/TEST_REPORT.md](docs/TEST_REPORT.md)。
 

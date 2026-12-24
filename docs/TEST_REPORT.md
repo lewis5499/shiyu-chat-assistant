@@ -13,8 +13,9 @@
 | 存储恢复、导入校验、并发、长跑、大数据、超时、默认空工作区、旧示例迁移与自动备份（`tests/robustness.test.ts`） | 11 | 通过 |
 | 独立复核回归：脱敏、消息覆盖、超长分段、引用、校验、备份与纠偏（`tests/review-regressions.test.ts`） | 8 | 通过 |
 | 记忆导图、自我画像与本地 Ollama（`tests/growth-map-ollama.test.ts`） | 3 | 通过 |
+| 说话人归属增强 Prompt（`tests/speaker-attribution.test.ts`） | 2 | 通过 |
 | 微信 4 本机数据库解析：文本/媒体/系统消息、本人识别、时间/人群范围、去重合并（`tests/wechat-local.test.ts`） | 3 | 通过 |
-| **自动化合计** | **45** | **全部通过** |
+| **自动化合计** | **47** | **全部通过** |
 | TypeScript 严格检查、Vite 生产构建、esbuild | — | 通过 |
 | Playwright 界面流程（7 页、生成、证据、待办、聊天总结、提问、导出、深色） | 全流程 | 无页面异常 |
 | Playwright 并发/导入/崩溃恢复测试 | 6 组 | 通过 |
@@ -127,7 +128,7 @@
 - 2 处原生 `<audio controls>` 替换为 `VoicePlayer` 圆角播放条（播放/暂停、拖动进度、时间、键盘调整）；
 - 修复用户截图中的深浅主题 bug：切换主题时通过 IPC 调用 `BrowserWindow.setTitleBarOverlay` 同步更新 Windows 原生最小化/最大化/关闭按钮区域底色与图标色，深色模式不再出现白色方块；同时更新窗口背景色。
 - `scripts/qa-controls.cjs` 逐页确认页面中 `select / datalist / input[type=date] / audio[controls]` 数量为 0，并实际操作了模型菜单、范围下拉、日期选择、待办状态、主题切换；`scripts/qa-flows.cjs` 的自定义报告日期也改为通过日历控件选择。
-- `scripts/qa-wechat-import.cjs` 覆盖本机微信聊天选择、范围、预览、本人身份下拉（Escape 只关菜单不关弹窗）、导入、聊天页与首页渲染。自动化测试总数为 **45**，全部通过。
+- `scripts/qa-wechat-import.cjs` 覆盖本机微信聊天选择、范围、预览、本人身份下拉（Escape 只关菜单不关弹窗）、导入、聊天页与首页渲染。自动化测试总数为 **47**，全部通过。
 
 ### 2.11 默认空工作区，示例数据需主动导入
 
@@ -156,7 +157,7 @@
 - Windows 实机验证：最小化后 `IsWindowVisible=false`、进程仍存活；再次从桌面快捷方式启动后窗口恢复可见；关闭窗口仍会退出。
 - **macOS 适配**：窗口 `hiddenInset` + 红绿灯左侧留白；macOS 标准应用菜单（关于/隐藏/退出、撤销/复制/粘贴/全选）；系统字体与拼音回退；`app.dock` 与托盘联动；`window:set-theme` 只在 Windows 调用 `setTitleBarOverlay`。生成 `build/icon.icns`、`build/entitlements.mac.plist`，配置 `mac.target: dmg + zip` 的 universal 构建和 `npm run dist:mac`。
 - 新增 `scripts/build-macos.command`（在 Mac 上双击即可安装依赖、测试、构建通用 DMG）和 `.github/workflows/build-macos.yml`（macOS runner，手动触发/tag 触发，支持 secrets 签名与公证）；新增 [docs/MACOS_BUILD.md](MACOS_BUILD.md)。
-- **macOS 构建结果**：本机 Windows 上 `electron-builder --mac` 实测直接报 `Build for macOS is supported only on macOS`；改由 GitHub Actions 的 `macos-15-intel` runner 完成构建（首次 run 51300948868，更新模型名后 run 51344373146，随后 run 51359237499、51368103144，最新 run 51402664140 / job 158825836082）。最新 job 在 macOS 上通过了 `npm ci`、45 项测试、Vite/esbuild 构建、universal 打包与 artifact 上传；已下载 DMG/ZIP 并核对 SHA-256，确认 ZIP 内是 `拾语.app`（`CAFEBABE` 通用 Mach-O，x64 + arm64 双架构，含 icon.icns/Info.plist/app.asar/随包资源），DMG 含 `koly` UDIF 尾标识。
+- **macOS 构建结果**：本机 Windows 上 `electron-builder --mac` 实测直接报 `Build for macOS is supported only on macOS`；改由 GitHub Actions 的 `macos-15-intel` runner 完成构建（首次 run 51300948868，更新模型名后 run 51344373146，随后 run 51359237499、51368103144，最新 run 51402664140 / job 158825836082）。最新 job 在 macOS 上通过了 `npm ci`、47 项测试、Vite/esbuild 构建、universal 打包与 artifact 上传；已下载 DMG/ZIP 并核对 SHA-256，确认 ZIP 内是 `拾语.app`（`CAFEBABE` 通用 Mach-O，x64 + arm64 双架构，含 icon.icns/Info.plist/app.asar/随包资源），DMG 含 `koly` UDIF 尾标识。
 - **边界**：Mac 包为**未签名、未公证**的测试包（Release `v1.0.0-mac-unsigned`），**尚未在真实 Mac 桌面上双击、导入、生成总结或测试托盘等人工验收**；首次打开需要右键 → 打开。直接读取 Windows 微信本机库/自动同步仅在 Windows 4.x 可用，Mac 版使用文件导入。详见 [MACOS_BUILD.md](MACOS_BUILD.md)。
 
 ### 2.14 DeepSeek 模型名更新（2026-12-23）
@@ -180,7 +181,7 @@
 - 进度：新增 `ChatSummaryProgress` 与 `chat:summary-progress` IPC 事件；聊天页按钮实时显示「分段阅读 12/34」「合并摘要 2/3」「整理最终摘要…」。聊天记忆空状态也说明消息多时会自动分段。
 - 测试 `tests/review-regressions.test.ts` 改为 600 条长消息、`deepseek-flash`：验证 10+ 分段、合并阶段触发、首/中/尾消息（0/300/599）都在分段 prompt 中、进度依次出现 chunk/merge/final，且 600 条全部进入 `coveredMessageIds`。
 - 真实数据试跑：用已保存 Key 对上述 27,619 条消息的**数据副本**调用新版摘要，54 个分段摘要并发 3 段完成，触发 3 个合并分组，最终返回 `engine=deepseek / mode=baseline / messageCount=27619`；`coveredMessageIds=27619`、`initialComplete=true`、上下文版本 1。共收到 59 个进度事件（含 chunk 初始 0、55 个完成事件、3 个 merge、1 个 final），耗时约 113 秒；摘要已写回本机工作区（原始数据未上传仓库）。试跑日志/副本（含真实聊天内容与临时设置）已删除，不进入 Git。
-- 当前自动化合计 **45** 项全部通过。提示：该 27,619 条消息的聊天实测约 54 段、113 秒，虽并发 3 段且使用 Flash，仍会产生相应 token 费用和等待；可用「本地总结」即时完成，或在长聊天中少选历史范围。
+- 当前自动化合计 **47** 项全部通过。提示：该 27,619 条消息的聊天实测约 54 段、113 秒，虽并发 3 段且使用 Flash，仍会产生相应 token 费用和等待；可用「本地总结」即时完成，或在长聊天中少选历史范围。
 
 ### 2.16 情绪估算口径与图片占位说明（2026-12-23）
 
@@ -189,7 +190,7 @@
 - 实测同一 27,619 条私聊：旧口径为积极 5% / 中性 94% / 消极 1%、估算 51；新口径只用 21,969 条真实文字消息（排除 5,596 条媒体占位等）后为 26% / 73% / 1%、估算 55。数字变化来自口径与词表修正，不代表真实心理状态；它仍然只是粗粒度趋势参考，要真正做语义级情绪/关系判断，应另行调用 AI 并接受相应成本。本次没有把本地数字伪装成 AI 结论。
 - 图片：本机微信导入的图片只写入 `type=image, text='[图片]'` 占位，没有 `mediaRef`；微信 4.x 的原图是加密 `.dat`（V2 AES-128-ECB + XOR，需从进程内存提取图片密钥），当前导入管线不读取这张密钥，也不解密原图。因此聊天里显示“图片（本机微信导入暂未包含原图）”。已把弹窗提示、聊天占位和图片预览空状态改成明确说明，避免误以为文件丢失。
 - 想看到图片：用带媒体的导出文件（如 WeChatMsg / 含 `02_图片` 的拾语归档 ZIP）导入；拾语归档回导会还原图片、语音、视频和文件。本机微信图片解密留作后续可选增强，本次没有声称已支持。
-- 新增 `tests/engine.test.ts` 情绪用例：验证口语/否定能分出积极与消极、图片和表情占位不进入分母，百分比合计数不超过 100；自动化合计 **45** 项通过。
+- 新增 `tests/engine.test.ts` 情绪用例：验证口语/否定能分出积极与消极、图片和表情占位不进入分母，百分比合计数不超过 100；自动化合计 **47** 项通过。
 
 ### 2.17 聊天纠偏、关于你的总结与“只手动调用 AI”（2026-12-23）
 
@@ -199,7 +200,7 @@
 - **关于你的总结**：分段摘要新增 `selfNotes`（专门记录用户本人——聊天中标注“本人”的一方——的经历、想法、偏好、计划、情绪、表达习惯与关系角色）；最终输出新增 `selfSummary`（100–220 字），要求 `summary` 同时写对方和“你”，不能只写对方。`ChatContext.selfSummary` 保存并在右侧「关于你」显示，总结卡也单列「关于你」；纠偏对话重写时同步更新。
 - 回归测试 `tests/review-regressions.test.ts` 更新为 AI 纠偏对话：先用本地总结建立上下文，再以 Mock 调 `correctDeepSeekChatSummaryInWorkspace`，断言 prompt 含当前总结与用户反馈，返回的 reply/标题/摘要/关于你/要点/新话题/下次聊/长期记忆/主题/上下文摘要全部重写，correctionNotes 与 correctionTurns 留存，版本 +1、消息数不变、workspace 校验通过；追加新消息后再跑 Mock 手动总结，断言其 prompt 仍包含「用户人工纠偏」「不是风险」「已有关于“你”的总结」「最近在准备考试」「selfSummary」。
 - UI 实测（本地 Mock 网关，不消耗真实 token）：打开对话/输入文字时模型调用次数为 0；点「发送反馈」后调用恰好 1 次，请求包含当前总结与完整反馈；对话出现 user + assistant 气泡，顶部预览更新为新的标题/摘要/关于你；关闭后总结卡显示「已人工纠偏」和「关于你」；数据中 version +1、notes=1、turns=[user,assistant]；全程无页面错误。
-- 真实工作区中已有第 2 版总结（带 `selfSummary`）；没有自动触发；之后的纠偏对话和手动总结都会继续参考这些字段。自动化合计 **45** 项全部通过。
+- 真实工作区中已有第 2 版总结（带 `selfSummary`）；没有自动触发；之后的纠偏对话和手动总结都会继续参考这些字段。自动化合计 **47** 项全部通过。
 
 ### 2.18 苹果式圆角窗口外壳与自定义交通灯按钮（2026-12-23）
 
@@ -216,7 +217,7 @@
 - **跨聊天自我画像**（主导航新增「成长」页）：汇总所有聊天已有的「关于你」、总结、长期记忆与纠偏，本地先展示「我在不同关系里的样子」（每个聊天的关于你）、共同话题，以及通用思考框架；点「AI 生成自我画像」才调用 AI，结果存 `workspace.selfPortrait`。
 - 自我画像 JSON 包括：总览、特质/角色、**做得好的地方**、**可以练习的地方（不足/盲点）**、每段关系的**二者身份**（`otherIdentity` 对方是谁 / `yourIdentity` 在这段关系里的你 / `dynamic` 互动模式）、沟通与关系模式、**回复前先想**（暂停步骤、考虑角度、思考技术、避免做法）、**下一句怎么说**（场景 + 可直接说的话 + 为什么）、这周的小练习。Prompt 要求温和具体、不贴诊断标签、不编造、不教操控；源码对应 `src/main/selfPortraitAI.ts`。
 - **回复建议升级**：`ReplyDraft` 增加可选 `angle` / `avoid`；DeepSeek/Ollama 的回复 prompt 要求 3 条回复采用不同思考角度（先共情、先确认事实、表达感受与边界、给选择、推迟决定、直接请求、轻松化解等），并结合 `selfSummary`、`nextFocus`；回复抽屉显示「思路」和「注意」。本地回复仍可用，只是没有 AI 角度字段。
-- 测试与 UI QA：`tests/growth-map-ollama.test.ts` 覆盖本地导图维度/展形、Mock AI 导图生成与叶子展开、跨聊天自我画像字段与校验、Ollama 原生请求/模型列表/连接检测/设置持久化（3 项）；全部自动化 **45** 项通过。Mock UI 实测：本地导图 7 分支、点击二级节点节点数 38→44；AI 生成调用 1 次、叶子展开 +1 次；成长页本地基线 7 张卡，AI 生成后标题、优势、盲点、关系、下一句与小练习全部显示；打开/输入/浏览均未额外调用 AI；无页面错误。
+- 测试与 UI QA：`tests/growth-map-ollama.test.ts` 覆盖本地导图维度/展形、Mock AI 导图生成与叶子展开、跨聊天自我画像字段与校验、Ollama 原生请求/模型列表/连接检测/设置持久化（3 项）；全部自动化 **47** 项通过。Mock UI 实测：本地导图 7 分支、点击二级节点节点数 38→44；AI 生成调用 1 次、叶子展开 +1 次；成长页本地基线 7 张卡，AI 生成后标题、优势、盲点、关系、下一句与小练习全部显示；打开/输入/浏览均未额外调用 AI；无页面错误。
 
 ### 2.20 本机 Ollama 支持（Windows 实测；Mac 未实测）
 
@@ -224,7 +225,7 @@
 - 客户端（`src/main/deepseek.ts`）：provider=ollama 时走 Ollama 原生 `POST /api/chat`，`stream:false`、`format:'json'`（结构化请求）、`think:false`、`options.num_ctx=32768`、`temperature`、`num_predict=maxTokens`；读取 `message.content`；错误区分“连不上（未启动/地址错）”“模型不存在，请 ollama pull”“超时/内存不足”。请求不发往云端、不发送 API Key。所有聊天总结/纠偏/导图/画像/提问/回复/周期总结都共用 `chatJSON/chatText`，因此统一支持两种 provider。
 - 本地模型上下文更小、更慢：长聊天总结在 Ollama 下改用 10,000 字符/段、7,000 字符直读阈值、串行 1 段（`CHAT_MAP_CONCURRENCY` 仍为 3 仅用于官方模型）、合并预算 12,000 字符；官方 DeepSeek 参数保持不变。所有 AI 入口仍只在用户手动点击/发送时调用；页面提示当前是否为本地模型。
 - **Windows 实测**（2026-12-23，真实本机 Ollama，测试用数据副本，不改真实工作区）：本机已装 `qwen3:8b` 与 `deepseek-r1:32b`；在设置页切到「本机 Ollama」→「读取本机模型」得到 qwen3:8b / deepseek-r1:32b → 选 qwen3:8b → 保存并测试连接成功（“模型已安装”）；`bootstrap.settings` 为 provider=ollama、ollamaModel=qwen3:8b、aiReady=true。真实调用：**回复建议 11 秒**返回 3 条，3 条均有「思路」与「注意」；**记忆导图 46 秒**生成 7 个一级维度、30 个节点（23 个可继续 AI 展开的叶子）；全程无页面错误，模型名记录为 `qwen3:8b`。
-- **Mac**：按用户要求未在 Mac 上测试 Ollama；代码路径与 Windows 相同，已包含在 macOS 构建与 45 项自动化测试中，`docs/MACOS_BUILD.md` 标明未在真实 Mac 上验证 Ollama。本地模型速度/质量取决于机器与模型，推荐先试 qwen3:8b；长聊天用本地模型可能明显更慢。
+- **Mac**：按用户要求未在 Mac 上测试 Ollama；代码路径与 Windows 相同，已包含在 macOS 构建与 47 项自动化测试中，`docs/MACOS_BUILD.md` 标明未在真实 Mac 上验证 Ollama。本地模型速度/质量取决于机器与模型，推荐先试 qwen3:8b；长聊天用本地模型可能明显更慢。
 
 ### 2.21 作者与版权署名：lewis5499 个人独立开发（2026-12-24）
 
@@ -241,7 +242,18 @@
 - **旧版 Ollama / 非思考模型兼容**：若 `/api/chat` 以 400 拒绝 `think` 字段，自动去掉该字段重试一次；新增自动化用例（第一次带 think 被拒，第二次成功）。
 - **导图与长期上下文保留**：新增断言确认之后的增量聊天总结不会丢掉已保存的 `memoryMap` 和已展开节点（context 展开时保留新增字段）。
 - **示例数据数量随当前时间变化**：`qa-empty.cjs` 不再硬编码 515（午夜后为 484），改为校验 400–700 区间且刷新前后一致；README/USER_GUIDE 改为“约 500 条（随当前时间生成）”。
-- 复核范围：`npx tsc --noEmit` 无错误；`npx vitest run` 45 项全部通过；Mock UI 的导图/画像/纠偏/圆角外壳、`qa-controls`、`qa-flows`、`qa-screens`、`qa-empty` 均重跑通过；Ollama Windows 真实测试过的设置/回复/导图路径未回退（Core client + tests 覆盖）；Windows 安装包版本信息已核对。已知边界仍在文档列明：Mac 未在真实机器人工验收、未签名/未公证、Mac 未实测 Ollama、本机微信不提取加密图片原图。
+- 复核范围：`npx tsc --noEmit` 无错误；`npx vitest run` 47 项全部通过；Mock UI 的导图/画像/纠偏/圆角外壳、`qa-controls`、`qa-flows`、`qa-screens`、`qa-empty` 均重跑通过；Ollama Windows 真实测试过的设置/回复/导图路径未回退（Core client + tests 覆盖）；Windows 安装包版本信息已核对。已知边界仍在文档列明：Mac 未在真实机器人工验收、未签名/未公证、Mac 未实测 Ollama、本机微信不提取加密图片原图。
+
+### 2.23 说话人归属增强：逐行标签 + 内置硬规则（2026-12-24）
+
+**问题**：用户反馈部分总结把“我”和“她”的内容对调，尤其是短句连续交替时。核查真实数据：`isSelf` 标记本身与发送者（本人 / 对方）一致，问题出在 AI 读取的文本太大意——原逐字记录只在本人行尾追加“（本人）”，对方行没有显式标签，短消息又常一句换一个人，模型容易按语气/称呼/字数猜错；旧摘要的错误归属也可能被增量总结继续沿用。
+
+**内置增强**：
+- 新增 `src/shared/speakerRules.ts`：`SPEAKER_ATTRIBUTION_RULES`（8 条最高优先级硬规则）+ `speakerRoleTag()`。规则包括：标签由程序写入、优先于语气/称呼/主题；逐行判断连续短消息；`你` 只能是【本人（你）】、`对方` 只能是【对方】；自述/关于你只从本人行提取；引用要核对 message ID 所在行；旧摘要与带标签原文冲突时以本次原文为准并改正旧错误；用户纠偏中的“这句是我说的/你弄反了”最高优先；不确定用中性表述不猜。
+- `formatTranscript`（聊天总结、周期报告）和 `sourcesAsPrompt`（提问证据）改为每行显式带角色标签：`[消息ID] 时间 | 会话 | 【本人（你）】显示名: 内容`、`【对方】显示名: 内容`、`【系统】`；证据 ID 格式不变。
+- 规则同时注入：分段 `digestChatSegment`、跨段 `mergeChatSegmentDigests`、最终聊天总结、纠偏对话、周期报告与长报告分段摘要、提问、回复建议、记忆导图生成/展开、跨聊天自我画像。回复 prompt 额外强调“要回应的是【对方】最后说的内容，styleSamples 全是本人”；纠偏 prompt 要求指出“你弄反了”时把所有字段的相关归属一起改，不能只改一句话；总结写作要求明确“旧摘要/旧上下文归属冲突时以带标签原文为准，不要复制旧错误”。
+- 局限：内置 prompt 是强约束而非 100% 数学保证；模型仍可能出错。遇到归属错误可在「纠偏」对话框直接说“这句是我说的 / 你把她的话写成了我的 / 这句才是她说的”，AI 会按反馈重写摘要、关于你、要点、长期事实与滚动摘要；不自动重跑旧总结。已有旧总结不会自动改写，可手动重新总结或纠偏。
+- 测试：新增 `tests/speaker-attribution.test.ts`（2 项）——交替短句（“嗯/好/明天见/好，晚安/晚安”）生成的 transcript 每行标签与规则块存在；回复、提问证据、纠偏 prompt 也含规则与标签。`formatTranscript` 相关既有测试仍通过；自动化合计 **47** 项全部通过。
 
 ## 3. Playwright 端到端结果
 

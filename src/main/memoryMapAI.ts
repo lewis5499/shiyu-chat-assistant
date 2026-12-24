@@ -6,6 +6,7 @@ import type {
   Workspace,
 } from '../shared/types';
 import { formatFullDateTime } from '../shared/periods';
+import { SPEAKER_ATTRIBUTION_RULES } from '../shared/speakerRules';
 import { chatJSON, DeepSeekConfig, maskSensitive } from './deepseek';
 
 const MAX_MAP_NODES = 140;
@@ -137,6 +138,8 @@ export async function generateDeepSeekChatMemoryMapInWorkspace(
     `请把下面「${safeMask(chat.name, mask)}」的已有总结和长期记忆，整理成一份**层层展开的思维导图**。这些是已经由你总结过的内容，不需要重新阅读原始聊天。
 ${source}
 
+${SPEAKER_ATTRIBUTION_RULES}
+
 必须包含这些一级维度（名称和顺序尽量一致；没有内容的维度用一个“暂无记录”的叶子节点说明，不要编造）：
 1. 时间主线：按时间阶段串起这段关系/事情的发展，以及各阶段的重要变化；
 2. 事件主线：重要事件、转折、约定、未完成事项及其影响；
@@ -216,6 +219,8 @@ ${found.path.map((title) => `- ${safeMask(title, mask)}`).join('\n')}
 
 【可参考的已有总结与长期记忆】
 ${source}
+
+${SPEAKER_ATTRIBUTION_RULES}
 
 要求：
 - 只补充当前节点里更细的事实、例证、子阶段或具体表现；不要简单重复当前节点已经说过的原句，不要编造输入中没有的事实，也不要调用工具。
