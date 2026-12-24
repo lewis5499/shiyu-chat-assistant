@@ -6,7 +6,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { zstdDecompressSync } from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
-import type { MessageType, WechatChatInfo, WechatChatList, Workspace } from '../shared/types';
+import type { Message, MessageType, WechatChatInfo, WechatChatList, Workspace } from '../shared/types';
 import type { ParsedChat, ParsedImport, ParsedMessage } from './importer';
 
 const execFileAsync = promisify(execFile);
@@ -909,12 +909,13 @@ export async function fetchWechatUpdates(opts: WechatUpdateOptions): Promise<Wec
 export function mergeWechatUpdatesIntoWorkspace(
   ws: Workspace,
   chats: ParsedChat[],
-): { added: number; maxTimestamp: number } {
+): { added: number; maxTimestamp: number; addedMessages: Message[] } {
   const chatIdByUser = new Map<string, string>();
   for (const chat of ws.chats) if (chat.sourceUsername) chatIdByUser.set(chat.sourceUsername, chat.id);
   const existingIds = new Set(ws.messages.map((message) => message.id));
   let added = 0;
   let maxTimestamp = 0;
+  const addedMessages: Message[] = [];
   for (const parsedChat of chats) {
     const username = parsedChat.sourceUsername;
     if (!username) continue;
@@ -923,7 +924,7 @@ export function mergeWechatUpdatesIntoWorkspace(
     for (const message of parsedChat.messages) {
       if (!message.id || existingIds.has(message.id)) continue;
       existingIds.add(message.id);
-      ws.messages.push({
+      const row: Message = {
         id: message.id,
         chatId,
         senderId: message.senderId,
@@ -934,7 +935,9 @@ export function mergeWechatUpdatesIntoWorkspace(
         text: message.text,
         ...(message.url ? { url: message.url } : {}),
         ...(message.durationSec ? { durationSec: message.durationSec } : {}),
-      });
+      };
+      ws.messages.push(row);
+      addedMessages.push(row);
       added += 1;
       maxTimestamp = Math.max(maxTimestamp, message.timestamp);
     }
@@ -943,5 +946,5 @@ export function mergeWechatUpdatesIntoWorkspace(
     ws.messages.sort((a, b) => a.timestamp - b.timestamp);
     ws.updatedAt = Date.now();
   }
-  return { added, maxTimestamp };
+  return { added, maxTimestamp, addedMessages };
 }

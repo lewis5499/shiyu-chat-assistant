@@ -7,10 +7,11 @@ import type {
 } from '../shared/types';
 import { formatFullDateTime } from '../shared/periods';
 import { SPEAKER_ATTRIBUTION_RULES } from '../shared/speakerRules';
+import { DEEP_ANALYSIS_RULES } from '../shared/analysisRules';
 import { chatJSON, DeepSeekConfig, maskSensitive } from './deepseek';
 
-const MAX_MAP_NODES = 140;
-const MAX_BRANCHES = 9;
+const MAX_MAP_NODES = 180;
+const MAX_BRANCHES = 10;
 const MAX_CHILDREN = 8;
 const MAX_DEPTH = 5;
 
@@ -25,27 +26,27 @@ function cleanText(value: unknown, maxLength: number): string {
 function compactDigests(digests: ChatDigest[]): unknown[] {
   return [...digests]
     .sort((a, b) => a.createdAt - b.createdAt)
-    .slice(-16)
+    .slice(-20)
     .map((digest) => ({
       date: formatFullDateTime(digest.createdAt).slice(0, 16),
       mode: digest.mode,
       messageCount: digest.messageCount,
-      headline: digest.headline.slice(0, 70),
-      summary: digest.summary.slice(0, 500),
-      selfSummary: (digest.selfSummary || '').slice(0, 500),
-      keyPoints: digest.keyPoints.slice(0, 6).map((point) => ({ title: point.title, detail: point.detail.slice(0, 180), evidenceIds: point.evidenceIds })),
-      newTopics: digest.newTopics.slice(0, 5),
-      nextFocus: digest.nextFocus.slice(0, 4),
+      headline: digest.headline.slice(0, 90),
+      summary: digest.summary.slice(0, 900),
+      selfSummary: (digest.selfSummary || '').slice(0, 900),
+      keyPoints: digest.keyPoints.slice(0, 8).map((point) => ({ title: point.title, detail: point.detail.slice(0, 260), evidenceIds: point.evidenceIds })),
+      newTopics: digest.newTopics.slice(0, 8),
+      nextFocus: digest.nextFocus.slice(0, 5),
     }));
 }
 
 function compactContext(context: ChatContext): unknown {
   return {
-    rollingSummary: (context.rollingSummary || '').slice(0, 1200),
-    selfSummary: (context.selfSummary || '').slice(0, 600),
-    facts: context.facts.slice(-20).map((fact) => ({ text: fact.text.slice(0, 120), kind: fact.kind, sourceMessageId: fact.sourceMessageId || null })),
-    themes: context.themes.slice(0, 10),
-    correctionNotes: (context.correctionNotes || []).slice(-8).map((note) => note.text.slice(0, 200)),
+    rollingSummary: (context.rollingSummary || '').slice(0, 2500),
+    selfSummary: (context.selfSummary || '').slice(0, 1600),
+    facts: context.facts.slice(-40).map((fact) => ({ text: fact.text.slice(0, 160), kind: fact.kind, sourceMessageId: fact.sourceMessageId || null })),
+    themes: context.themes.slice(0, 12),
+    correctionNotes: (context.correctionNotes || []).slice(-10).map((note) => note.text.slice(0, 300)),
   };
 }
 
@@ -103,7 +104,7 @@ function countNodes(nodes: MemoryMapNode[]): number {
   return nodes.reduce((sum, node) => sum + 1 + countNodes(node.children || []), 0);
 }
 
-const MAP_SYSTEM = '你是“拾语”的长期记忆整理师。你要把已经生成的聊天总结和长期记忆，整理成一份可以逐层点开的思维导图。不要重新编造原文，不要调用工具，只基于输入中已有的信息。只返回 JSON 对象，不要 Markdown。';
+const MAP_SYSTEM = '你是“拾语”的长期记忆整理师。你要把已经生成的聊天总结和长期记忆，整理成一份可以逐层点开的思维导图。不要重新编造原文，不要调用工具，只基于输入中已有的信息。' + DEEP_ANALYSIS_RULES + ' 只返回 JSON 对象，不要 Markdown。';
 
 async function mapSource(ws: Workspace, chatId: string, context: ChatContext, mask: boolean): Promise<string> {
   const digests = ws.digests.filter((item) => item.chatId === chatId);
@@ -141,23 +142,25 @@ ${source}
 ${SPEAKER_ATTRIBUTION_RULES}
 
 必须包含这些一级维度（名称和顺序尽量一致；没有内容的维度用一个“暂无记录”的叶子节点说明，不要编造）：
-1. 时间主线：按时间阶段串起这段关系/事情的发展，以及各阶段的重要变化；
-2. 事件主线：重要事件、转折、约定、未完成事项及其影响；
-3. 人物与关系：对方、你、重要人物，以及关系位置、互动模式；
-4. 关于你：你的近况、想法、偏好、计划、情绪、在关系/事件中的角色与变化；
-5. 偏好与习惯：口味、作息、兴趣、沟通方式、雷点等；
+1. 时间主线：按时间阶段串起这段关系/事情的发展、关键转折和各阶段变化；
+2. 事件主线：重要事件、决定、约定、未完成事项及其起因、经过、结果和影响；
+3. 人物与关系：对方、你、重要人物，以及关系位置、互动模式、角色和循环；
+4. 关于你：你的近况、想法、情绪、需要、偏好、计划、在关系/事件中的角色与变化；
+5. 偏好与习惯：口味、作息、兴趣、沟通方式、雷点、边界等；
 6. 话题脉络：反复聊的话题及演进；
-7. 后续跟进：待确认、待兑现、值得继续聊的事。
+7. 后续跟进：待确认、待兑现、值得继续聊的事；
+8. 深层模式与例外：反复出现的动力、矛盾/冲突、反例和变化（不要做心理诊断或贴标签）。
 如果已有“人工纠偏/纠偏备注”，必须优先遵守，已被用户否定的内容不得写回。
 
 层级与规模：
-- 一级：上面的 7 个维度（有纠偏时可加“人工纠偏”作为第 8 个）。
-- 二级：每个一级下 2–4 个主题/阶段/类别（用 children 表示）。
-- 三级：在真正有细节的二级下再放 1–3 个更细的子节点；不要把全部内容堆成扁平列表，也不要为了凑层级重复父节点。
-- 总节点控制在 35–65 个；每个节点都要有简洁的 title（≤20字）和 1–3 句 summary（≤120字）；不要输出空节点。
+- 一级：上面的 8 个维度（有纠偏时可加“人工纠偏”作为第 9 个）。
+- 二级：每个一级下 2–5 个主题/阶段/类别（用 children 表示），先给结论性主题。
+- 三级：在真正有细节的二级下再放 1–4 个更细的子节点；不要把全部内容堆成扁平列表，也不要为了凑层级重复父节点。
+- 总节点控制在 45–80 个；每个节点都要有简洁的 title（≤24字）和具体 summary（1–4 句，≤180字），不能只写空泛标题或“暂无”以外的空话。summary 要包括可核对的事实、条件、原因、影响或例外；不要只罗列关键词。
+- 同一事件要在时间、事件、人物、偏好等不同视角中被恰当地串联，但不要机械重复；若摘要之间冲突，以较晚时间且有证据的说法为准，并在节点中写明条件/不确定性。
 - 每个节点可以带 evidenceIds，只能原样使用输入里出现过的消息 ID；没有就留空。不要编造。
 - rootTitle 用「${safeMask(chat.name, mask)} · 记忆导图」。
-- summary 用自然、具体的简体中文；不要口号和生造词。
+- summary 用自然、具体的简体中文；不要口号和生造词。先保证覆盖与证据，再控制长度，不要为了短而丢掉关键细节。
 
 严格返回 JSON：
 {"rootTitle":"...","branches":[{"title":"时间主线","summary":"维度说明","children":[{"title":"阶段/主题","summary":"...","children":[{"title":"细节","summary":"..."}],"evidenceIds":["m_..."]}]}]}`,

@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react';
 import type { PeriodType, SettingsPublic, Workspace } from '../shared/types';
+import type { BatchSummaryJobSnapshot } from '../shared/batchSummary';
 
 export type Page = 'dashboard' | 'reports' | 'work' | 'chats' | 'growth' | 'ask' | 'export' | 'settings';
 
@@ -43,6 +44,8 @@ export interface AppContextValue {
   openWechatImport: () => void;
   /** Batch export-file import flow (1.1). */
   openBatchImport: () => void;
+  openBatchSummary: () => void;
+  batchJob: BatchSummaryJobSnapshot | null;
   importing: boolean;
   theme: 'light' | 'dark';
   setTheme: (theme: 'light' | 'dark') => void;

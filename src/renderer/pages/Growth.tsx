@@ -14,9 +14,12 @@ import {
   Target,
   TrendingUp,
   UserRound,
+  ChevronRight,
+  ScanSearch,
 } from 'lucide-react';
 import { useApp } from '../context';
-import { EmptyState, cx } from '../components';
+import { EmptyState, Modal, cx } from '../components';
+import type { SelfPortraitDeepDive } from '../../shared/types';
 
 const PAUSE_STEPS = [
   '先分清：对方说的是事实、感受、请求，还是评价？我是在回应这句话，还是我脑补的故事？',
@@ -56,6 +59,7 @@ function timeLabel(ts: number): string {
 export default function Growth() {
   const { workspace, settings, refresh, toast, navigate } = useApp();
   const [busy, setBusy] = useState(false);
+  const [deepDetail, setDeepDetail] = useState<SelfPortraitDeepDive | null>(null);
   const portrait = workspace.selfPortrait;
 
   const local = useMemo(() => {
@@ -197,6 +201,82 @@ export default function Growth() {
             <span>下面先展示本地能从已有总结里直接整理出的内容，以及通用的沟通思考框架，不调用 AI。AI 生成只会读取已有总结、关于你和长期记忆（不会重新读取全部原始聊天）；只在你手动点击时调用。</span>
           </div>
         )}
+
+        <section className="card growth-card growth-deep-section">
+          <div className="growth-card-head">
+            <span className="growth-card-icon purple"><ScanSearch size={16} /></span>
+            <div><h3>深层自画像 · 从事实到机制</h3><p>不是只列标签：每张卡片都写清判断、证据来源、为什么会这样、反例和边界、代价与可试行动。点卡片查看完整分析。</p></div>
+            {portrait?.deepDives?.length ? <span className="growth-deep-count">{portrait.deepDives.length} 个深层主题</span> : null}
+          </div>
+          {portrait?.deepDives?.length ? (
+            <div className="growth-deep-grid">
+              {portrait.deepDives.map((item, index) => (
+                <button type="button" className="growth-deep-card" key={item.dimension + index} onClick={() => setDeepDetail(item)}>
+                  <span className="growth-deep-index">{String(index + 1).padStart(2, '0')}</span>
+                  <span className="growth-deep-copy">
+                    <em>{item.lens ? item.lens + ' · ' : ''}{item.dimension}</em>
+                    <strong>{item.insight}</strong>
+                    <p>{item.evidence}</p>
+                  </span>
+                  <span className="growth-deep-more">证据 · 机制 · 行动 <ChevronRight size={13} /></span>
+                </button>
+              ))}
+            </div>
+          ) : portrait ? (
+            <div className="growth-deep-empty">
+              <p>这一版画像生成于旧版本，还没有深层自画像卡片。重新生成一次后，会加入“核心需要、情绪触发、防御方式、关系循环、决策执行、优势代价与变化轨迹”等深层分析。</p>
+              <button type="button" className="btn secondary small" onClick={generate} disabled={busy}><Sparkles size={13} /> AI 重新生成深层画像</button>
+            </div>
+          ) : (
+            <div className="growth-deep-empty"><p>生成 AI 自我画像后，这里会出现可点开的深层分析卡片；它会解释跨聊天的模式与依据，而不只是给出形容词。</p></div>
+          )}
+        </section>
+
+        <section className="card growth-card growth-future-section">
+          <div className="growth-card-head">
+            <span className="growth-card-icon teal"><Compass size={16} /></span>
+            <div><h3>上帝视角 · 人生发展与未来规划</h3><p>把多个聊天里的时间线拉到更远处：现在处在哪个章节、哪些模式在重复、未来可能走向哪里，以及接下来可以怎么选。</p></div>
+            {portrait?.futureOutlook ? <span className="growth-deep-count">发展推演 · 非预言</span> : null}
+          </div>
+          {portrait?.futureOutlook ? (
+            <div className="growth-future-body">
+              <p className="growth-future-trajectory">{portrait.futureOutlook.trajectory}</p>
+              <div className="growth-future-grid">
+                <section className="growth-future-block">
+                  <h4>重要转折</h4>
+                  {portrait.futureOutlook.turningPoints.length ? (
+                    <ul className="growth-future-list">
+                      {portrait.futureOutlook.turningPoints.map((item, index) => <li key={index}>{item}</li>)}
+                    </ul>
+                  ) : <p>现有总结还不足以判断。</p>}
+                </section>
+                <section className="growth-future-block growth-future-compass">
+                  <h4>未来 3–6 个月的指南针</h4>
+                  {portrait.futureOutlook.compass.length ? (
+                    <ul className="growth-future-list">
+                      {portrait.futureOutlook.compass.map((item, index) => <li key={index}>{item}</li>)}
+                    </ul>
+                  ) : <p>现有总结还不足以判断。</p>}
+                </section>
+              </div>
+              <div className="growth-future-scenarios">
+                {portrait.futureOutlook.scenarios.map((scenario, index) => (
+                  <article className="growth-future-scenario" key={scenario.horizon + index}>
+                    <div className="growth-future-scenario-top"><span>{String(index + 1).padStart(2, '0')}</span><em>{scenario.horizon}</em></div>
+                    <strong>{scenario.title}</strong>
+                    <p>{scenario.ifThen}</p>
+                    <small><b>早期信号</b>{scenario.signals}</small>
+                  </article>
+                ))}
+              </div>
+              <p className="growth-future-note">这些情境是从已有总结和模式推演出的可能性，不是命运或预测。你可以把“早期信号”当作观察自己的线索，在现实里调整下一步。</p>
+            </div>
+          ) : portrait ? (
+            <div className="growth-deep-empty"><p>这版画像生成于较早版本，还没有“上帝视角”发展推演。重新生成一次后，会加入发展主线、重要转折、2–3 个未来情境和未来 3–6 个月的行动指南。</p></div>
+          ) : (
+            <div className="growth-deep-empty"><p>生成 AI 自我画像后，这里会跨聊天、跨时间地回看你的发展阶段，并给出条件性的未来情境与选择方向。</p></div>
+          )}
+        </section>
 
         <div className="growth-grid two">
           <section className="card growth-card">
@@ -385,6 +465,29 @@ export default function Growth() {
           <span>AI 的观察只基于已有总结和长期记忆，可能有偏差，不是心理诊断，也不替你或别人下结论；你比任何画像都更了解自己。涉及重要决定时，请以你的真实感受、边界和可信赖的人的意见为准。{!settings.aiReady ? ' 当前未配置可用的 AI（DeepSeek API Key 或本机 Ollama），可以先看本地基线；配置后再用 AI 生成画像。' : ''}</span>
         </div>
       </div>
+
+      <Modal
+        open={!!deepDetail}
+        width={760}
+        title={deepDetail?.dimension || '深层自画像'}
+        subtitle={(deepDetail?.lens ? deepDetail.lens + ' · ' : '') + '判断、证据、机制、边界与行动'}
+        icon={<ScanSearch size={17} />}
+        onClose={() => setDeepDetail(null)}
+      >
+        {deepDetail && (
+          <div className="growth-deep-detail">
+            <section className="growth-deep-lead"><span>核心判断</span><p>{deepDetail.insight}</p></section>
+            <div className="growth-deep-detail-grid">
+              <section><h4>证据与来源</h4><p>{deepDetail.evidence}</p></section>
+              <section><h4>为什么会这样</h4><p>{deepDetail.mechanism}</p></section>
+              <section><h4>反例、例外与边界</h4><p>{deepDetail.nuance || '现有资料不足以判断，需要更多记录再验证。'}</p></section>
+              <section><h4>好处与代价</h4><p>{deepDetail.impact}</p></section>
+            </div>
+            <section className="growth-deep-action"><h4>可以试的小行动</h4><p>{deepDetail.action}</p></section>
+            <p className="growth-deep-footnote">这份分析只依据已有聊天总结与长期记忆，不是心理诊断；你可以把“不确定/可能”的内容当作假设，用实际经历检验。</p>
+          </div>
+        )}
+      </Modal>
     </>
   );
 }

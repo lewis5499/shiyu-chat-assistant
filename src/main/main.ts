@@ -26,6 +26,7 @@ import type {
   ChatMemoryMapRequest,
   ChatSummaryRequest,
   ImportCommitRequest,
+  Message,
   QAEntry,
   ReplyRequest,
   SummaryRequest,
@@ -38,6 +39,13 @@ import type {
 import { resolvePeriod, startOfDay, toDateKey } from '../shared/periods';
 import { reportToMarkdown } from '../shared/reportFormat';
 import { saveTask } from '../shared/tasks';
+import {
+  isBatchAspect,
+  planBatchSummaryTasks,
+  type BatchSummaryJobSnapshot,
+  type BatchSummaryRequest,
+  type BatchSummaryTask,
+} from '../shared/batchSummary';
 import { AppStore } from './store';
 import {
   generateLocalChatSummaryInWorkspace,
@@ -97,6 +105,13 @@ let rendererRecoveryAt = 0;
 // but does not set the native maximized flag (and cannot undo it). Track that state here.
 let roundedMaximized = false;
 let roundedRestoreBounds: { x: number; y: number; width: number; height: number } | null = null;
+interface ActiveBatchSummary {
+  snapshot: BatchSummaryJobSnapshot;
+  tasks: BatchSummaryTask[];
+  config: DeepSeekConfig;
+  cancelRequested: boolean;
+}
+let activeBatchSummary: ActiveBatchSummary | null = null;
 type LocalWechatPending = {
   dbDir: string;
   accountName: string;
@@ -300,6 +315,146 @@ function enqueueWorkspaceTask<T>(task: () => T | Promise<T>): Promise<T> {
   return run;
 }
 
+function publishBatchSummary(job = activeBatchSummary): void {
+  if (!job || !mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) return;
+  try { mainWindow.webContents.send('batch:summary-progress', job.snapshot); } catch { /* window may be closing */ }
+}
+
+function normalizeBatchSummaryRequest(raw: BatchSummaryRequest): BatchSummaryRequest {
+  if (!raw || !Array.isArray(raw.chatIds) || !Array.isArray(raw.aspects)) throw new Error('批量总结请求格式不正确。');
+  const chatIds = [...new Set(raw.chatIds.filter((id) => typeof id === 'string'))];
+  const aspects = [...new Set(raw.aspects.filter(isBatchAspect))];
+  if (aspects.length === 0) throw new Error('请至少选择一种要生成的 AI 内容。');
+  if (aspects.some((aspect) => aspect !== 'selfPortrait') && chatIds.length === 0) throw new Error('请至少选择一个聊天。');
+  return { chatIds, aspects, refreshExisting: raw.refreshExisting === true };
+}
+
+async function executeBatchSummaryTask(job: ActiveBatchSummary, task: BatchSummaryTask, config: DeepSeekConfig): Promise<string> {
+  const ws = structuredClone(store.getWorkspace());
+  const now = Date.now();
+  switch (task.aspect) {
+    case 'chatSummary': {
+      if (!task.chatId) throw new Error('缺少会话编号。');
+      const result = await generateDeepSeekChatSummaryInWorkspace(ws, task.chatId, config, {
+        now,
+        onProgress: (progress) => {
+          if (job.snapshot.current?.task.id !== task.id) return;
+          job.snapshot.current.progress = progress.stage === 'chunk'
+            ? (progress.current > 0 ? `分段阅读 ${progress.current}/${progress.total}` : '正在分段阅读…')
+            : progress.stage === 'merge' ? `合并摘要 ${progress.current}/${progress.total}` : '整理最终摘要…';
+          publishBatchSummary(job);
+        },
+      });
+      if (result.unchanged) return '已是最新，无需重做';
+      store.replaceWorkspace(ws);
+      return `已更新${result.digest ? `，本次处理 ${result.digest.messageCount} 条` : ''}${result.addedTasks ? `，新增 ${result.addedTasks} 项待办` : ''}`;
+    }
+    case 'memoryMap': {
+      if (!task.chatId) throw new Error('缺少会话编号。');
+      await generateDeepSeekChatMemoryMapInWorkspace(ws, task.chatId, config, { now });
+      store.replaceWorkspace(ws);
+      return '记忆导图已生成';
+    }
+    case 'myPortrait':
+    case 'otherPortrait': {
+      if (!task.chatId || task.memberId === undefined) throw new Error('缺少画像成员。');
+      const chatPortraits = await changePortrait(ws, { chatId: task.chatId, memberId: task.memberId, action: 'generate' }, config);
+      ws.chatPortraits = chatPortraits;
+      store.replaceWorkspace(ws);
+      return task.memberId === null ? '我的画像已更新' : '对方画像已更新';
+    }
+    case 'selfPortrait': {
+      await generateDeepSeekSelfPortraitInWorkspace(ws, config, { now });
+      store.replaceWorkspace(ws);
+      return '全局自我画像已更新';
+    }
+    default:
+      throw new Error('不支持的批量总结类型。');
+  }
+}
+
+async function runBatchSummaryJob(job: ActiveBatchSummary): Promise<void> {
+  const snap = job.snapshot;
+  let consecutiveFailures = 0;
+  for (let index = 0; index < job.tasks.length; index += 1) {
+    if (job.cancelRequested) break;
+    const task = job.tasks[index];
+    snap.current = { index, task, progress: '准备处理…' };
+    publishBatchSummary(job);
+    try {
+      const step = await enqueueWorkspaceTask(async (): Promise<{ stopped: boolean; message?: string }> => {
+        if (job.cancelRequested) return { stopped: true };
+        return { stopped: false, message: await executeBatchSummaryTask(job, task, job.config) };
+      });
+      if (step.stopped) break;
+      consecutiveFailures = 0;
+      snap.succeeded += 1;
+      snap.results.push({ taskId: task.id, aspect: task.aspect, title: task.title, chatId: task.chatId, status: 'success', message: step.message || '完成', at: Date.now() });
+    } catch (error) {
+      consecutiveFailures += 1;
+      snap.failed += 1;
+      const message = errorMessage(error).slice(0, 500) || '未知错误';
+      snap.lastError = message;
+      snap.results.push({ taskId: task.id, aspect: task.aspect, title: task.title, chatId: task.chatId, status: 'failed', message, at: Date.now() });
+    }
+    snap.completed = index + 1;
+    publishBatchSummary(job);
+    if (consecutiveFailures >= 3) {
+      snap.stopReason = '连续 3 项失败，已自动停止；已完成的结果已保留。';
+      break;
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  }
+  snap.completed = Math.max(snap.completed, 0);
+  snap.current = null;
+  snap.cancelling = false;
+  snap.finishedAt = Date.now();
+  if (job.cancelRequested) snap.status = 'cancelled';
+  else if (snap.stopReason) snap.status = 'failed';
+  else snap.status = 'done';
+  publishBatchSummary(job);
+}
+
+async function startBatchSummaryJob(raw: BatchSummaryRequest): Promise<BatchSummaryJobSnapshot> {
+  if (activeBatchSummary?.snapshot.status === 'running') throw new Error('已有批量总结在运行，请先等待它完成或停止。');
+  const config = aiConfig();
+  if (!config) throw new Error('批量 AI 总结需要先在设置中配置 DeepSeek API Key，或切换到本机 Ollama。');
+  const request = normalizeBatchSummaryRequest(raw);
+  const plan = planBatchSummaryTasks(store.getWorkspace(), request);
+  if (plan.tasks.length === 0) throw new Error('所选范围没有需要处理的 AI 内容。可以勾选“重新生成已有导图和画像”，或改选尚未总结或有更新的会话。');
+  const snapshot: BatchSummaryJobSnapshot = {
+    id: randomUUID(), status: 'running', startedAt: Date.now(),
+    provider: config.provider === 'ollama' ? 'ollama' : 'deepseek', model: config.model || (config.provider === 'ollama' ? 'Ollama' : 'DeepSeek'),
+    total: plan.tasks.length, completed: 0, succeeded: 0, failed: 0,
+    autoSummaryCount: plan.autoSummaryCount, uncoveredMessages: plan.uncoveredMessages,
+    current: null, cancelling: false, results: [], request,
+  };
+  const job: ActiveBatchSummary = { snapshot, tasks: plan.tasks, config, cancelRequested: false };
+  activeBatchSummary = job;
+  publishBatchSummary(job);
+  void runBatchSummaryJob(job).catch((error) => {
+    if (activeBatchSummary !== job) return;
+    snapshot.lastError = errorMessage(error).slice(0, 500);
+    snapshot.stopReason = '批处理引擎异常终止。';
+    snapshot.status = 'failed';
+    snapshot.current = null;
+    snapshot.finishedAt = Date.now();
+    publishBatchSummary(job);
+  });
+  return snapshot;
+}
+
+function cancelBatchSummaryJob(): BatchSummaryJobSnapshot | null {
+  const job = activeBatchSummary;
+  if (!job) return null;
+  if (job.snapshot.status === 'running') {
+    job.cancelRequested = true;
+    job.snapshot.cancelling = true;
+    publishBatchSummary(job);
+  }
+  return job.snapshot;
+}
+
 function registerWorkspaceHandler(
   channel: string,
   handler: (...args: any[]) => unknown | Promise<unknown>,
@@ -434,6 +589,10 @@ function registerIpc(): void {
     store.replaceWorkspace(ws);
     return store.getWorkspace();
   });
+
+  registerHandler('batch:summary-start', async (req: BatchSummaryRequest) => startBatchSummaryJob(req));
+  registerHandler('batch:summary-get', () => activeBatchSummary?.snapshot ?? null);
+  registerHandler('batch:summary-cancel', () => cancelBatchSummaryJob());
 
   registerWorkspaceHandler('ask:remove', (id: string) => {
     const ws = structuredClone(store.getWorkspace());
@@ -998,6 +1157,22 @@ function notifyWorkspaceChanged(added: number) {
   } catch { /* window closed */ }
 }
 
+/**
+ * Local WeChat auto-sync runs every 5 seconds. Sending the whole 170+ MB
+ * workspace on each new message stalls both IPC serialization and React.
+ * Send only the appended rows plus sync metadata; the renderer merges them.
+ */
+function notifyWechatSyncChanged(added: number, addedMessages: Message[] = []) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  try {
+    const ws = store.getWorkspace();
+    mainWindow.webContents.send('workspace:changed', {
+      source: 'wechat-sync', added, at: Date.now(),
+      delta: { messages: addedMessages, sync: ws.wechatSync, updatedAt: ws.updatedAt },
+    });
+  } catch { /* window closed */ }
+}
+
 function checkExports() {
   if (checkPending || !watcher || !store.getWorkspace().wechatSync?.enabled) return;
   checkPending = true;
@@ -1080,19 +1255,22 @@ async function refreshWechatLocal(manual = false): Promise<number> {
   live.cursorMs = Math.max(live.cursorMs, result.cursorMs);
   const parsed = result.parsed;
   let added = 0;
+  let addedMessages: Message[] = [];
   if (parsed && result.messageCount > 0) {
-    added = mergeWechatUpdatesIntoWorkspace(latest, parsed.chats).added;
+    const merged = mergeWechatUpdatesIntoWorkspace(latest, parsed.chats);
+    added = merged.added;
+    addedMessages = merged.addedMessages;
   }
   if (parsed) {
     if (added > 0) {
       live.lastSyncAt = Date.now();
       delete live.lastError;
       store.save();
-      notifyWorkspaceChanged(added);
+      notifyWechatSyncChanged(added, addedMessages);
     } else if (live.lastError) {
       delete live.lastError;
       store.save();
-      notifyWorkspaceChanged(0);
+      notifyWechatSyncChanged(0);
     } else {
       // Persist the new signatures/cursor only when a changed shard was processed,
       // not on every idle poll. This avoids rewriting workspace.json every 5 seconds.
@@ -1127,7 +1305,7 @@ async function runWechatAutoSyncTick(epoch: number): Promise<void> {
       if (sync.lastError === message) return;
       sync.lastError = message;
       store.save();
-      notifyWorkspaceChanged(0);
+      notifyWechatSyncChanged(0);
     }).catch(() => { /* best effort */ });
   } finally {
     wechatSyncRunning = false;

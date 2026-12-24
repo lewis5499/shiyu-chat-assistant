@@ -89,6 +89,15 @@ async function main() {
   assert.equal(added[0].isSelf, false);
   assert.equal(added[1].isSelf, true);
   assert.ok(synced.wechatSync?.lastSyncAt);
+  // The renderer must receive the incremental delta and show the new messages
+  // without fetching the whole 170+ MB workspace again.
+  await page.locator('.chat-row').first().click();
+  await page.locator('.timeline-scroll').waitFor();
+  await page.waitForFunction(() => document.querySelector('.timeline-scroll')?.innerText.includes('自动同步的新消息'));
+  const timelineText = await page.locator('.timeline-scroll').innerText();
+  assert.ok(timelineText.includes('自动同步的新消息'), 'renderer should show received sync message');
+  assert.ok(timelineText.includes('我发出的同步消息'), 'renderer should show sent sync message');
+  console.log('OK renderer merged incremental sync delta and shows both new messages');
   await sleep(5600);
   assert.equal((await ws()).messages.length, 8, 'polling must not duplicate messages');
   const refresh = await page.evaluate(() => window.shiyu.refreshExports());

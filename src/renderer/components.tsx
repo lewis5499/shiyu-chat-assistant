@@ -268,15 +268,28 @@ export function KeyPointCard({
   point,
   onEvidence,
   compact = false,
+  onOpen,
 }: {
   point: KeyPoint;
   onEvidence?: (id: string) => void;
   compact?: boolean;
+  /** When supplied, the whole card opens a larger detail view. */
+  onOpen?: () => void;
 }) {
   const { openEvidence } = useApp();
   const click = onEvidence || openEvidence;
+  const openOnKey = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onOpen?.(); }
+  };
   return (
-    <article className={cx('keypoint-card', compact && 'keypoint-compact')}>
+    <article
+      className={cx('keypoint-card', compact && 'keypoint-compact', onOpen && 'keypoint-open')}
+      onClick={onOpen}
+      onKeyDown={onOpen ? openOnKey : undefined}
+      role={onOpen ? 'button' : undefined}
+      tabIndex={onOpen ? 0 : undefined}
+      title={onOpen ? '点击查看完整要点与依据' : undefined}
+    >
       <div className="keypoint-top">
         <span className={cx('category-pill', `cat-${point.category}`)}>{point.category}</span>
         {point.isNew && <span className="new-dot-label">新</span>}
@@ -286,7 +299,7 @@ export function KeyPointCard({
       <p>{point.detail}</p>
       <div className="keypoint-evidence">
         {point.evidenceIds.slice(0, 2).map((id) => (
-          <button key={id} className="evidence-chip" onClick={() => click(id)} title="查看原始消息">
+          <button key={id} className="evidence-chip" onClick={(event) => { event.stopPropagation(); click(id); }} title="查看原始消息">
             <FileText size={11} /> 原文
           </button>
         ))}

@@ -1,4 +1,5 @@
 import type { PersonPortrait, PortraitAction } from './people';
+import type { BatchSummaryJobSnapshot, BatchSummaryRequest } from './batchSummary';
 
 export type Platform = 'wechat' | 'qq' | 'other';
 export type ChatKind = 'private' | 'group';
@@ -334,6 +335,32 @@ export interface PortraitRelationship {
   dynamic: string;
 }
 
+export interface SelfPortraitDeepDive {
+  dimension: string;
+  /** Optional interpretive lens, e.g. 荣格视角 / 人本主义视角 / 关系系统 / 发展视角. */
+  lens?: string;
+  /** The core, falsifiable observation — not a vague personality label. */
+  insight: string;
+  /** Concrete observations (chat names, events, time, patterns) that support it. */
+  evidence: string;
+  /** Why this pattern appears, and under which conditions. */
+  mechanism: string;
+  /** Counterexample, exception, boundary or competing explanation. */
+  nuance?: string;
+  /** Benefit and cost / consequence of this pattern. */
+  impact: string;
+  /** One concrete experiment or small action that follows from the analysis. */
+  action: string;
+}
+
+export interface SelfPortraitFutureOutlook {
+  /** Zoomed-out development view across chats and time — a conditional reading, not a prophecy. */
+  trajectory: string;
+  turningPoints: string[];
+  scenarios: { horizon: string; title: string; ifThen: string; signals: string }[];
+  compass: string[];
+}
+
 export interface SelfPortraitDoc {
   generatedAt: number;
   model?: string;
@@ -354,6 +381,10 @@ export interface SelfPortraitDoc {
     avoid: string[];
   };
   practices: PortraitItem[];
+  /** Optional so profiles from 1.2/1.3 remain readable. New generations include depth cards. */
+  deepDives?: SelfPortraitDeepDive[];
+  /** Optional “上帝视角” development & future-scenario section. */
+  futureOutlook?: SelfPortraitFutureOutlook;
 }
 
 export interface WechatSyncState {
@@ -399,10 +430,21 @@ export interface WechatImportRequest {
 }
 
 export interface WorkspaceChangedPayload {
-  workspace: Workspace;
+  /** Full snapshot for file-export sync and other legacy paths. */
+  workspace?: Workspace;
   source: 'wechat-sync';
   added: number;
   at: number;
+  /**
+   * Local WeChat auto-sync sends only the new rows instead of cloning a
+   * 170+ MB workspace over IPC on every poll. The renderer merges these
+   * into its current workspace object.
+   */
+  delta?: {
+    messages: Message[];
+    sync?: WechatSyncState;
+    updatedAt: number;
+  };
 }
 
 export interface SettingsPublic {
@@ -599,6 +641,11 @@ export interface ShiYuAPI {
   generateChatMemoryMap(req: ChatMemoryMapRequest): Promise<Workspace>;
   expandChatMemoryMapNode(req: ChatMemoryMapExpandRequest): Promise<Workspace>;
   generateSelfPortrait(): Promise<Workspace>;
+  startBatchSummary(req: BatchSummaryRequest): Promise<BatchSummaryJobSnapshot>;
+  getBatchSummaryJob(): Promise<BatchSummaryJobSnapshot | null>;
+  cancelBatchSummary(): Promise<BatchSummaryJobSnapshot | null>;
+  onBatchSummaryProgress(callback: (job: BatchSummaryJobSnapshot) => void): void;
+  offBatchSummaryProgress(): void;
   commitImport(req: ImportCommitRequest): Promise<ImportCommitResult>;
   cancelImport(req: { token: string }): Promise<void>;
   saveSettings(req: {

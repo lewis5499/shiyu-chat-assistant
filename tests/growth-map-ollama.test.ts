@@ -141,6 +141,8 @@ describe('self portrait across chats', () => {
         return {
           headline: '在意关系，也在学着说清楚',
           overview: '从多个聊天看，你愿意主动照顾对方的感受，也常常先答应再想自己的时间；当你把需要说清楚时，关系会更稳。',
+          deepDives: [{ dimension: '人格面具与阴影（荣格视角）', lens: '荣格视角', insight: '你重视关系稳定，也看重被理解和保有自己时间。', evidence: '周然聊天中你先确认对方时间，再补上自己的安排。', mechanism: '先照顾气氛能降低冲突，但容易推迟表达自己的边界。', nuance: '在紧急或高确定性的任务里你会更早说清条件。', impact: '好处是可靠，代价是事后压力变大。', action: '下次先说出自己的时间范围再答应。' }],
+          futureOutlook: { trajectory: '未来的主线是把“照顾关系”和“表达自己”放在同一张桌面上；压力大的月份更容易回到先答应后委屈的旧循环。', turningPoints: ['项目协作开始 → 你第一次把时间边界说清楚'], scenarios: [{ horizon: '未来 3–6 个月', title: '更稳的合作节奏', ifThen: '如果你在答应前先确认时间，那么合作会更稳；如果继续先答应，压力会积累。', signals: '更早说出限制、事后抱怨减少' }], compass: ['答应前先看一眼日程，把需要说清楚。'] },
           traits: [{ title: '先照顾气氛', summary: '你常先接住对方的情绪，再表达自己的看法。' }],
           strengths: [{ title: '愿意主动推进', summary: '你会把悬着的事情往前推。', example: '在项目聊天里先给出时间点。' }],
           growthAreas: [{ title: '过早承诺', summary: '有时还没确认自己的时间就先答应，之后容易压力大。', example: '先说“我看下时间，今晚答复你”。' }],
@@ -169,6 +171,10 @@ describe('self portrait across chats', () => {
     expect(portrait.replyPlaybook.angles.length).toBeGreaterThan(0);
     expect(portrait.replyPlaybook.nextLines[0].say).toContain('确认');
     expect(portrait.practices[0].title).toContain('延迟答应');
+    expect(portrait.deepDives?.[0]).toMatchObject({ lens: '荣格视角' });
+    expect(portrait.deepDives?.[0].mechanism).toContain('降低冲突');
+    expect(portrait.futureOutlook?.scenarios[0].horizon).toContain('未来');
+    expect(portrait.futureOutlook?.compass).toHaveLength(1);
     expect(ws.selfPortrait?.headline).toContain('在意关系');
     expect(server.prompts.join('\n')).toContain('自我成长');
     expect(server.prompts.join('\n')).toContain('二者');

@@ -6,6 +6,7 @@ const invoke = <T>(channel: string, ...args: unknown[]): Promise<T> =>
 
 let workspaceChangedListener: ((event: unknown, payload: any) => void) | null = null;
 let chatSummaryProgressListener: ((event: unknown, payload: any) => void) | null = null;
+let batchSummaryProgressListener: ((event: unknown, payload: any) => void) | null = null;
 
 const api: ShiYuAPI = {
   platform: process.platform,
@@ -18,6 +19,9 @@ const api: ShiYuAPI = {
   generateChatMemoryMap: (req) => invoke('chat:generate-memory-map', req),
   expandChatMemoryMapNode: (req) => invoke('chat:expand-memory-map-node', req),
   generateSelfPortrait: () => invoke('growth:generate-portrait'),
+  startBatchSummary: (req) => invoke('batch:summary-start', req),
+  getBatchSummaryJob: () => invoke('batch:summary-get'),
+  cancelBatchSummary: () => invoke('batch:summary-cancel'),
   removeQuestion: (id) => invoke('ask:remove', id),
   sendQuestion: (req) => invoke('ask:send', req),
   suggestReplies: (req) => invoke('reply:suggest', req),
@@ -54,6 +58,17 @@ const api: ShiYuAPI = {
     if (chatSummaryProgressListener) {
       ipcRenderer.removeListener('chat:summary-progress', chatSummaryProgressListener as any);
       chatSummaryProgressListener = null;
+    }
+  },
+  onBatchSummaryProgress: (callback) => {
+    if (batchSummaryProgressListener) ipcRenderer.removeListener('batch:summary-progress', batchSummaryProgressListener as any);
+    batchSummaryProgressListener = (_event, payload) => callback(payload);
+    ipcRenderer.on('batch:summary-progress', batchSummaryProgressListener as any);
+  },
+  offBatchSummaryProgress: () => {
+    if (batchSummaryProgressListener) {
+      ipcRenderer.removeListener('batch:summary-progress', batchSummaryProgressListener as any);
+      batchSummaryProgressListener = null;
     }
   },
   commitImport: (req) => invoke('import:commit', req),

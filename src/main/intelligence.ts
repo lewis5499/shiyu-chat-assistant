@@ -22,6 +22,7 @@ import type { PeriodInfo } from '../shared/periods';
 import { findReport, formatFullDateTime, previousPeriod, resolveScope } from '../shared/periods';
 import { reportDeltaMessages } from '../shared/coverage';
 import { SPEAKER_ATTRIBUTION_RULES, speakerRoleTag } from '../shared/speakerRules';
+import { DEEP_ANALYSIS_RULES } from '../shared/analysisRules';
 import { chatJSON, DeepSeekConfig, maskSensitive } from './deepseek';
 import { generateLocalReport } from './engine/localReport';
 import { extractProgress, parseDue, truncate } from './engine/extract';
@@ -371,8 +372,8 @@ function normalizeAiProgress(
   const out: ProgressItem[] = [];
   for (const raw of items.slice(0, 10)) {
     if (!raw || typeof raw !== 'object') continue;
-    const title = typeof raw.title === 'string' ? truncate(raw.title, 48) : '';
-    const detail = typeof raw.detail === 'string' ? truncate(raw.detail, 170) : title;
+    const title = typeof raw.title === 'string' ? truncate(raw.title, 64) : '';
+    const detail = typeof raw.detail === 'string' ? truncate(raw.detail, 260) : title;
     const ev = normalizeEvidence(raw.evidenceIds, valid);
     if (!title || ev.length === 0) continue;
     const status: ProgressItem['status'] =
@@ -407,10 +408,10 @@ function normalizeAiKeyPoints(
   if (!Array.isArray(items)) return local;
   const msgById = new Map(messages.map((m) => [m.id, m]));
   const out: KeyPoint[] = [];
-  for (const raw of items.slice(0, 8)) {
+  for (const raw of items.slice(0, 10)) {
     if (!raw || typeof raw !== 'object') continue;
-    const title = typeof raw.title === 'string' ? truncate(raw.title, 54) : '';
-    const detail = typeof raw.detail === 'string' ? truncate(raw.detail, 170) : '';
+    const title = typeof raw.title === 'string' ? truncate(raw.title, 64) : '';
+    const detail = typeof raw.detail === 'string' ? truncate(raw.detail, 260) : '';
     if (!title || !detail) continue;
     const ev = normalizeEvidence(raw.evidenceIds, valid);
     if (ev.length === 0) continue;
@@ -482,7 +483,7 @@ function mergeAiReport(
         senderName: msg.senderName,
         timestamp: msg.timestamp,
       });
-      if (highlights.length >= 5) break;
+      if (highlights.length >= 6) break;
     }
   }
   const evidence = new Set<string>();
@@ -491,9 +492,9 @@ function mergeAiReport(
   for (const h of highlights) evidence.add(h.messageId);
   const sourceMessageIds = evidence.size ? [...evidence] : local.sourceMessageIds;
   const strArray = (v: unknown, limit: number): string[] =>
-    Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim().slice(0, 220)).slice(0, limit) : [];
-  const newContent = strArray(ai.newContent, 5);
-  const risks = strArray(ai.risks, 4);
+    Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim().slice(0, 300)).slice(0, limit) : [];
+  const newContent = strArray(ai.newContent, 8);
+  const risks = strArray(ai.risks, 6);
   const sentimentNote = typeof ai.sentimentNote === 'string' && ai.sentimentNote.trim() ? ai.sentimentNote.trim() : local.sentiment.note;
 
   return {
@@ -504,8 +505,8 @@ function mergeAiReport(
     model: config.model,
     title: typeof ai.title === 'string' && ai.title.trim() ? truncate(ai.title, 60) : local.title,
     headline: typeof ai.headline === 'string' && ai.headline.trim() ? truncate(ai.headline, 72) : local.headline,
-    overview: typeof ai.overview === 'string' && ai.overview.trim() ? ai.overview.trim().slice(0, 900) : local.overview,
-    keyTakeaway: typeof ai.keyTakeaway === 'string' && ai.keyTakeaway.trim() ? ai.keyTakeaway.trim().slice(0, 220) : local.keyTakeaway,
+    overview: typeof ai.overview === 'string' && ai.overview.trim() ? ai.overview.trim().slice(0, 1600) : local.overview,
+    keyTakeaway: typeof ai.keyTakeaway === 'string' && ai.keyTakeaway.trim() ? ai.keyTakeaway.trim().slice(0, 300) : local.keyTakeaway,
     progress,
     keyPoints,
     newContent: newContent.length ? newContent : local.newContent,
@@ -534,7 +535,7 @@ const REPORT_SCHEMA = `严格返回一个 JSON 对象（不要 Markdown，不要
 {
   "title":"本期报告标题，不超过30字",
   "headline":"一句话主标题，不超过36字，有信息量，不要空泛",
-  "overview":"120-260字总览：本期主线、关键进展、风险、情绪氛围",
+  "overview":"220-420字总览：本期主线、关键进展、风险、情绪氛围",
   "keyTakeaway":"一句可执行的建议，不超过50字",
   "progress":[
     {"title":"事项，20字内","detail":"原始事实与细节","status":"done|doing|todo|blocked","owner":"负责人","dueLabel":"截止说法，可空","project":"项目/主题","evidenceIds":["m_..."]}
@@ -542,15 +543,16 @@ const REPORT_SCHEMA = `严格返回一个 JSON 对象（不要 Markdown，不要
   "keyPoints":[
     {"title":"要点标题","detail":"事实说明","category":"进展|风险|决策|反馈|新情况|设计|生活|计划","importance":"high|medium|low","isNew":true,"evidenceIds":["m_..."]}
   ],
-  "newContent":["相较上期的新变化/新话题，最多4条"],
-  "risks":["需要留意的风险，最多3条"],
+  "newContent":["相较上期的新变化/新话题，最多6条"],
+  "risks":["需要留意的风险，最多5条"],
   "trendForecast":{"direction":"up|down|stable","forecast":"下一周期的趋势判断，不夸张，不把推测写成事实","drivers":["依据1","依据2"],"risk":"low|medium|high"},
   "sentimentNote":"一句情绪与沟通氛围解读",
   "highlights":[{"title":"片段标题","tag":"重要进展|重要决定|客户原话|风险提醒|温暖的话","text":"不超过100字的原话摘录","messageId":"m_..."}]
 }
 要求：
-- progress 3-7 项，优先保留有负责人/时间点/进展状态的工作；done 与 doing/todo/blocked 兼顾；不要把客套话当待办。
-- keyPoints 3-6 条，说明“发生了什么、为什么重要”；evidenceIds 和 messageId 必须来自输入，禁止编造。
+- progress 5-10 项，优先保留有负责人/时间点/进展状态的工作；done 与 doing/todo/blocked 兼顾；每条 detail 写清事实、时间/条件、原因和影响，不能只有标题；不要把客套话当待办。
+- keyPoints 5-10 条，说明“发生了什么、为什么重要、下一步看什么”；每条 detail 要有具体事实与依据；evidenceIds 和 messageId 必须来自输入，禁止编造。
+- 先按时间线梳理事实，再做归类、因果解释和趋势判断；不要堆砌互不相关的要点，要写出重复模式、变化、例外和矛盾。
 - 不要输出记录中不存在的数字或事实。没有的内容可以省略或写“记录中未提及”。
 - 使用简体中文，语气克制、具体。`;
 
@@ -678,9 +680,10 @@ ${incremental ? '注意：上面“上一版报告”里可能引用的是较早
 ${REPORT_SCHEMA}`;
   const ai = await chatJSON<AiReport>(
     config,
-    `你是“拾语”的资深对话分析师，擅长从 QQ / 微信聊天记录中提炼工作进展、决策、风险、情绪和趋势。你只基于提供的数据作答，重视证据，不夸大推测。${IGNORE_INJECTION}`,
+    `你是“拾语”的资深对话分析师，擅长从 QQ / 微信聊天记录中提炼工作进展、决策、风险、情绪和趋势。你只基于提供的数据作答，重视证据，不夸大推测。${IGNORE_INJECTION}
+${DEEP_ANALYSIS_RULES}`,
     userPrompt,
-    { temperature: 0.25 },
+    { temperature: 0.25, maxTokens: 8192 },
   );
   const report = mergeAiReport(ai, local, messages, config, now);
   report.contextNote = contextNote;
@@ -787,7 +790,9 @@ export async function generateDeepSeekChatSummaryInWorkspace(
     highlights?: { text?: string; messageId?: string }[];
   }>(
     config,
-    `你是“拾语”的会话记忆管理员。你要为单个聊天对象维护独立、连续、可追溯的长期上下文。${IGNORE_INJECTION} 只返回 JSON 对象。`,
+    `你是“拾语”的会话记忆管理员。你要为单个聊天对象维护独立、连续、可追溯的长期上下文。${IGNORE_INJECTION}
+${DEEP_ANALYSIS_RULES}
+只返回 JSON 对象。`,
     `请更新与「${safeMask(chat.name, mask)}」的会话记忆。当前是${mode === 'baseline' ? '首次历史基线总结' : '日常增量总结'}，${mode === 'baseline' ? `覆盖全部 ${delta.length} 条历史消息${segmentNote ? '（已分段压缩）' : ''}` : `只新增阅读了 ${delta.length} 条消息`}。
 ${prior}${correctionBlock}
 
@@ -798,11 +803,11 @@ ${transcript}
 ${segmentNote ? '\n注意：上面是分段摘要而不是逐字原文；不要声称看到了未出现在摘要里的细节。引用消息 ID 时必须来自输入中给出过的 ID；多个摘要冲突时按时间较晚的为准。分段摘要的 selfNotes 来自【本人（你）】；归属不确定的用中性表述，不要硬塞给任何一方。' : ''}
 
 严格返回：
-{"headline":"本次摘要标题，30字内","summary":"150-260字，说明这次新增/历史里的关键内容、状态变化和值得跟进的事；必须同时写到对方和用户本人（“你”），不能只写对方","selfSummary":"100-220字，专门总结“你”（聊天中标注本人的一方）：你的经历、想法、偏好、计划、情绪、表达习惯和在关系/事件中的角色；不是对方的介绍","keyPoints":[{"title":"要点","detail":"说明","isNew":true,"evidenceIds":["m_..."]}],"newTopics":["新出现的话题"],"nextFocus":["下次可跟进/提醒的事，最多3条"],"facts":[{"text":"值得长期记住的事实/偏好/人物关系/约定","kind":"person|preference|event|topic","sourceMessageId":"m_..."}],"themes":["会话主题词，最多5个"],"rollingSummary":"把旧摘要和本次新信息合并后的滚动摘要，500字以内，保留尚未完成的事项与重要长期事实","highlights":[{"text":"值得回看的原话","messageId":"m_..."}]}
-写作要求：summary 和 selfSummary 都必须有内容。对方的信息写清楚，同时必须写出关于“你”（【本人（你）】）的总结——你的近况、想法、计划、偏好、情绪以及在这段关系或事件中的角色；不要把“你”写成第三人称旁观者。summary 里每一句涉及“谁说的/谁答应/谁想”的内容都要按该证据行标签写，短句连续交替时逐行核对，不能凭语气或称呼猜；若旧摘要/旧上下文与本次带标签原文的归属冲突，以本次原文标签为准并在新摘要里改正，不要复制旧的错误归属。若用户有人工纠偏（包括“这句是我说的/你弄反了”），纠偏内容优先级最高。
-evidenceIds、messageId、sourceMessageId 必须来自本次输入中出现的消息 ID。没有可靠证据的不要写。`
+{"headline":"本次摘要标题，30字内","summary":"280-520字，先总后分，说明关键事实、状态变化、原因、影响和值得跟进的事；必须同时写到对方和用户本人（“你”），不能只写对方","selfSummary":"200-380字，专门总结“你”（聊天中标注本人的一方）：你的经历、想法、需要、偏好、计划、情绪、表达习惯、在关系/事件中的角色及反复模式；不是对方的介绍","keyPoints":[{"title":"要点标题","detail":"具体事实、时间、条件、原因、影响与例外（60-220字）","isNew":true,"evidenceIds":["m_..."]}],"newTopics":["新出现的话题，最多8个"],"nextFocus":["下次可跟进/提醒的事，最多5条"],"facts":[{"text":"值得长期记住的事实/偏好/人物关系/约定","kind":"person|preference|event|topic","sourceMessageId":"m_..."}],"themes":["会话主题词，最多8个"],"rollingSummary":"把旧摘要和本次新信息合并后的滚动摘要，800-1400字，保留尚未完成的事项、重要长期事实、关键时间线和未解决的矛盾","highlights":[{"text":"值得回看的原话","messageId":"m_..."}]}
+写作要求：不要停在“聊了什么”的概括。先按以下清单逐项扫描有证据的记录，再决定写进哪些字段：时间线与阶段变化；重要事件及其起因、经过、结果；双方的身份、角色与关系变化；决定、承诺、约定和未完成事项；偏好、边界、禁忌与雷点；情绪、冲突、修复与表达方式；计划与下一步；长期事实；关键数字和日期；反例与例外。summary 和 selfSummary 都必须有内容，且先总后分：事实说具体，分析说依据，不把单次事件说成稳定模式。对方的信息写清楚，同时必须写出关于“你”（【本人（你）】）的总结——你的近况、想法、计划、偏好、情绪以及在这段关系或事件中的角色；不要把“你”写成第三人称旁观者。keyPoints 在消息足够时应写 4-8 条（最多8条），每条 detail 要有具体事实、时间/条件、原因、影响或例外，不能只写“聊了某事”；facts 尽量写 4-12 条值得长期保留的细节；nextFocus 尽量写 2-5 条有依据的后续；rollingSummary 应保留时间线、未完成事项、重要长期事实和仍未解决的矛盾，不要只留口号。summary 里每一句涉及“谁说的/谁答应/谁想”的内容都要按该证据行标签写，短句连续交替时逐行核对，不能凭语气或称呼猜；若旧摘要/旧上下文与本次带标签原文的归属冲突，以本次原文标签为准并在新摘要里改正，不要复制旧的错误归属。若用户有人工纠偏（包括“这句是我说的/你弄反了”），纠偏内容优先级最高。
+evidenceIds、messageId、sourceMessageId 必须来自本次输入中出现的消息 ID。没有可靠证据的不要写；不确定的写明“记录中未提及/不确定”。`
     ,
-    { temperature: 0.2 },
+    { temperature: 0.2, maxTokens: 8192 },
   );
   const ai: typeof rawAi = rawAi && typeof rawAi === 'object' && !Array.isArray(rawAi) ? rawAi : {};
   const valid = new Set(delta.map((m) => m.id));
@@ -811,13 +816,13 @@ evidenceIds、messageId、sourceMessageId 必须来自本次输入中出现的�
     ? ai.keyPoints
         .filter((k): k is NonNullable<typeof k> => !!k && typeof k === 'object')
         .map((k) => ({
-          title: typeof k.title === 'string' ? truncate(k.title, 44) : '',
-          detail: typeof k.detail === 'string' ? truncate(k.detail, 140) : '',
+          title: typeof k.title === 'string' ? truncate(k.title, 64) : '',
+          detail: typeof k.detail === 'string' ? truncate(k.detail, 260) : '',
           isNew: !!k.isNew,
           evidenceIds: normalizeEvidence(k.evidenceIds, valid),
         }))
         .filter((k) => k.title && k.detail && k.evidenceIds.length > 0)
-        .slice(0, 4)
+        .slice(0, 8)
     : [];
   const evidence = new Set<string>();
   for (const k of aiKeyPoints) k.evidenceIds.forEach((id) => evidence.add(id));
@@ -832,35 +837,35 @@ evidenceIds、messageId、sourceMessageId 必须来自本次输入中出现的�
   const incomingFacts = Array.isArray(ai.facts)
     ? ai.facts
         .filter((f): f is NonNullable<typeof f> => !!f && typeof f === 'object' && typeof f.text === 'string' && f.text.trim().length >= 4)
-        .slice(0, 8)
+        .slice(0, 12)
         .map((f, i) => ({
           id: `fact_ai_${now}_${i}`,
-          text: truncate(f.text!.trim(), 76),
+          text: truncate(f.text!.trim(), 120),
           kind: (f.kind === 'person' || f.kind === 'preference' || f.kind === 'event' || f.kind === 'topic' ? f.kind : 'topic') as import('../shared/types').MemoryFact['kind'],
           addedAt: now,
           sourceMessageId: typeof f.sourceMessageId === 'string' && valid.has(f.sourceMessageId) ? f.sourceMessageId : undefined,
         }))
     : [];
   const factSeen = new Set(context.facts.map((f) => f.text.toLowerCase()));
-  const mergedFacts = [...context.facts, ...incomingFacts.filter((f) => !factSeen.has(f.text.toLowerCase()))].slice(-30);
+  const mergedFacts = [...context.facts, ...incomingFacts.filter((f) => !factSeen.has(f.text.toLowerCase()))].slice(-60);
   const rolling = typeof ai.rollingSummary === 'string' && ai.rollingSummary.trim().length > 20
-    ? ai.rollingSummary.trim().slice(0, 3000)
+    ? ai.rollingSummary.trim().slice(0, 5000)
     : localRes.context.rollingSummary;
   const selfSummary = typeof ai.selfSummary === 'string' && ai.selfSummary.trim()
-    ? ai.selfSummary.trim().slice(0, 1200)
+    ? ai.selfSummary.trim().slice(0, 2000)
     : (context.selfSummary || '');
   const themes = [
     ...new Set([
-      ...(Array.isArray(ai.themes) ? ai.themes.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => truncate(x, 14)).slice(0, 5) : []),
+      ...(Array.isArray(ai.themes) ? ai.themes.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => truncate(x, 28)).slice(0, 8) : []),
       ...context.themes,
       ...buildTopics(delta).map((t) => t.name),
     ]),
-  ].slice(0, 8);
+  ].slice(0, 12);
   const nextFocus = Array.isArray(ai.nextFocus)
-    ? ai.nextFocus.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => truncate(x, 70)).slice(0, 3)
+    ? ai.nextFocus.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => truncate(x, 100)).slice(0, 5)
     : localRes.digest.nextFocus;
   const newTopics = Array.isArray(ai.newTopics) && ai.newTopics.length
-    ? ai.newTopics.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => truncate(x, 24)).slice(0, 5)
+    ? ai.newTopics.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => truncate(x, 32)).slice(0, 8)
     : localRes.digest.newTopics;
   const digest: ChatDigest = {
     ...localRes.digest,
@@ -869,7 +874,7 @@ evidenceIds、messageId、sourceMessageId 必须来自本次输入中出现的�
     engine: 'deepseek',
     mode,
     headline: typeof ai.headline === 'string' && ai.headline.trim() ? truncate(ai.headline, 44) : localRes.digest.headline,
-    summary: typeof ai.summary === 'string' && ai.summary.trim() ? ai.summary.trim().slice(0, 900) : localRes.digest.summary,
+    summary: typeof ai.summary === 'string' && ai.summary.trim() ? ai.summary.trim().slice(0, 2000) : localRes.digest.summary,
     ...(selfSummary ? { selfSummary } : {}),
     keyPoints: aiKeyPoints.length ? aiKeyPoints : localRes.digest.keyPoints,
     nextFocus: nextFocus.length ? nextFocus : localRes.digest.nextFocus,

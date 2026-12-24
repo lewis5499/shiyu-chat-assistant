@@ -256,6 +256,22 @@ function validSelfPortrait(raw: any): boolean {
     && typeof item.yourIdentity === 'string' && typeof item.dynamic === 'string')) return false;
   if (!stringArray(raw.communicationPatterns)) return false;
   if (!validPortraitItems(raw.practices, true)) return false;
+  if (raw.deepDives !== undefined) {
+    if (!Array.isArray(raw.deepDives) || raw.deepDives.length > 12) return false;
+    if (!raw.deepDives.every((item: any) => isRecord(item) && typeof item.dimension === 'string'
+      && (item.lens === undefined || typeof item.lens === 'string')
+      && typeof item.insight === 'string' && typeof item.evidence === 'string'
+      && typeof item.mechanism === 'string' && (item.nuance === undefined || typeof item.nuance === 'string')
+      && typeof item.impact === 'string' && typeof item.action === 'string')) return false;
+  }
+  if (raw.futureOutlook !== undefined) {
+    const future = raw.futureOutlook;
+    if (!isRecord(future) || typeof future.trajectory !== 'string'
+      || !stringArray(future.turningPoints) || !stringArray(future.compass)
+      || !Array.isArray(future.scenarios) || !future.scenarios.every((item: any) => isRecord(item)
+        && typeof item.horizon === 'string' && typeof item.title === 'string'
+        && typeof item.ifThen === 'string' && typeof item.signals === 'string')) return false;
+  }
   const play = raw.replyPlaybook;
   if (!isRecord(play) || !stringArray(play.pauseSteps) || !stringArray(play.avoid)) return false;
   if (!Array.isArray(play.angles) || !play.angles.every((item: any) => isRecord(item) && typeof item.name === 'string' && typeof item.hint === 'string')) return false;
@@ -430,19 +446,23 @@ export class AppStore {
     // and its automatic backup. Export-file tracking stays session-only (1.2.0 safety rule).
     const localSync = !!this.workspace.wechatSync && this.workspace.wechatSync.source !== 'export-file' && this.workspace.wechatSync.dbDir !== 'session';
     const persisted = localSync ? this.workspace : { ...this.workspace, wechatSync: undefined };
-    this.writeJsonAtomic(this.workspacePath, persisted);
+    // Serialize the multi-hundred-MB workspace once and reuse the same text for
+    // the atomic main file and backup. Previously JSON.stringify ran twice on
+    // every auto-sync save, blocking the main process for ~0.5s extra.
+    const serialized = JSON.stringify(persisted);
+    this.writeJsonAtomic(this.workspacePath, persisted, serialized);
     // Keep the automatic backup fresh after every save. The main file is written
     // atomically first; a backup failure must not make a successful save look failed.
-    try { this.writeJsonAtomic(this.workspaceBackupPath, persisted); } catch { /* best effort */ }
+    try { this.writeJsonAtomic(this.workspaceBackupPath, persisted, serialized); } catch { /* best effort */ }
   }
 
-  private writeJsonAtomic(file: string, value: unknown): void {
+  private writeJsonAtomic(file: string, value: unknown, serialized?: string): void {
     const tmp = `${file}.${process.pid}.tmp`;
     fs.mkdirSync(path.dirname(file), { recursive: true });
     try {
       const fd = fs.openSync(tmp, 'w');
       try {
-        fs.writeFileSync(fd, JSON.stringify(value), 'utf8');
+        fs.writeFileSync(fd, serialized ?? JSON.stringify(value), 'utf8');
         fs.fsyncSync(fd);
       } finally {
         fs.closeSync(fd);

@@ -49,7 +49,7 @@ describe('per-conversation portraits', () => {
   it('keeps rare, early and late evidence within a bounded sample', () => {
     const long = Array.from({length:2500},(_,i) => msg('m'+i,'a',i===702 ? '我对花生过敏' : '测试记录 '+i,{timestamp:t+i}));
     const sampled = samplePerson(long);
-    expect(sampled).toHaveLength(120);
+    expect(sampled).toHaveLength(150);
     expect(sampled.map(m=>m.id)).toEqual(expect.arrayContaining(['m0','m702','m2499']));
     expect(sampled[0].id).toBe('m0');
     expect(sampled.at(-1)?.id).toBe('m2499');

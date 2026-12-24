@@ -20,7 +20,8 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import type { BootstrapData, ImportPreview, SettingsPublic, Workspace } from '../shared/types';
+import type { BootstrapData, ImportPreview, Message, SettingsPublic, Workspace } from '../shared/types';
+import type { BatchSummaryJobSnapshot } from '../shared/batchSummary';
 import { AppContext, type AppContextValue, type NavOptions, type Page, type ReportPreset } from './context';
 import { cx } from './components';
 import MessageSearch from './modals/MessageSearch';
@@ -28,6 +29,7 @@ import Sidebar from './layout/Sidebar';
 import ImportModal from './modals/ImportModal';
 import WechatImportModal from './modals/WechatImportModal';
 import BatchImportModal from './modals/BatchImportModal';
+import BatchSummaryModal from './modals/BatchSummaryModal';
 import EvidenceModal from './modals/EvidenceModal';
 import Dashboard from './pages/Dashboard';
 import Reports from './pages/Reports';
@@ -73,6 +75,28 @@ function initialTheme(): 'light' | 'dark' {
   return 'light';
 }
 
+/**
+ * Merge incremental WeChat messages without cloning the entire conversation
+ * history. The common case appends to the end; out-of-order rows use a linear
+ * two-way merge so 540k-message workspaces stay responsive during sync.
+ */
+function mergeMessageDelta(existing: Message[], incoming: Message[]): Message[] {
+  if (!incoming.length) return existing;
+  const fresh = [...incoming].sort((a, b) => a.timestamp - b.timestamp);
+  if (!existing.length) return fresh;
+  if (fresh[0].timestamp >= existing[existing.length - 1].timestamp) return existing.concat(fresh);
+  const out: Message[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < existing.length && j < fresh.length) {
+    if (existing[i].timestamp <= fresh[j].timestamp) out.push(existing[i++]);
+    else out.push(fresh[j++]);
+  }
+  while (i < existing.length) out.push(existing[i++]);
+  while (j < fresh.length) out.push(fresh[j++]);
+  return out;
+}
+
 export default function App() {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [settings, setSettings] = useState<SettingsPublic | null>(null);
@@ -100,6 +124,8 @@ export default function App() {
   const [importPreview, setImportPreview] = useState<ImportPreview | null>(null);
   const [wechatPickerOpen, setWechatPickerOpen] = useState(false);
   const [batchPickerOpen, setBatchPickerOpen] = useState(false);
+  const [batchSummaryOpen, setBatchSummaryOpen] = useState(false);
+  const [batchSummaryJob, setBatchSummaryJob] = useState<BatchSummaryJobSnapshot | null>(null);
   const [windowMaximized, setWindowMaximized] = useState(false);
   const [importing, setImporting] = useState(false);
   const [fatal, setFatal] = useState('');
@@ -109,6 +135,7 @@ export default function App() {
   const toastTimers = useRef<number[]>([]);
   const importingRef = useRef(false);
   const syncToastAt = useRef(0);
+  const batchSummaryStatusRef = useRef('');
 
   const toast = useCallback((message: string, kind: 'success' | 'error' | 'info' = 'info') => {
     const id = ++toastSeq.current;
@@ -150,16 +177,29 @@ export default function App() {
 
   useEffect(() => {
     window.shiyu.onWorkspaceChanged((payload) => {
-      setWorkspace(payload.workspace);
+      let syncDir = payload.delta?.sync?.dbDir || '';
+      if (payload.delta) {
+        const delta = payload.delta;
+        setWorkspace((prev) => prev ? {
+          ...prev,
+          messages: mergeMessageDelta(prev.messages, delta.messages),
+          ...(delta.sync ? { wechatSync: delta.sync } : {}),
+          updatedAt: delta.updatedAt,
+        } : prev);
+      } else if (payload.workspace) {
+        const full = payload.workspace;
+        syncDir = full.wechatSync?.dbDir || '';
+        setWorkspace(full);
+        setActiveChatId((prev) => prev && full.chats.some((chat) => chat.id === prev) ? prev : full.chats[0]?.id || '');
+      }
       if (payload.added > 0) {
         const now = Date.now();
         if (now - syncToastAt.current > 8000) {
           syncToastAt.current = now;
-          const source = payload.workspace.wechatSync?.dbDir === 'session' ? '导出文件' : '本机微信';
+          const source = syncDir === 'session' ? '导出文件' : '本机微信';
           toast(`已自动同步 ${payload.added} 条${source}新消息。`, 'success');
         }
       }
-      setActiveChatId((prev) => prev && payload.workspace.chats.some((chat) => chat.id === prev) ? prev : payload.workspace.chats[0]?.id || '');
     });
     return () => window.shiyu.offWorkspaceChanged();
   }, [toast]);
@@ -189,6 +229,21 @@ export default function App() {
     setActiveChatId((prev) => prev && ws.chats.some((c) => c.id === prev) ? prev : ws.chats[0]?.id || '');
     return ws;
   }, []);
+
+  useEffect(() => {
+    const onProgress = (job: BatchSummaryJobSnapshot) => {
+      setBatchSummaryJob(job);
+      if (job.status !== 'running' && batchSummaryStatusRef.current === 'running') void refresh().catch(() => {});
+      batchSummaryStatusRef.current = job.status;
+    };
+    window.shiyu.onBatchSummaryProgress(onProgress);
+    void window.shiyu.getBatchSummaryJob().then((job) => {
+      if (!job) return;
+      batchSummaryStatusRef.current = job.status;
+      setBatchSummaryJob(job);
+    }).catch(() => {});
+    return () => window.shiyu.offBatchSummaryProgress();
+  }, [refresh]);
 
   const refreshSettings = useCallback(async (): Promise<void> => {
     const data = await window.shiyu.bootstrap();
@@ -245,6 +300,7 @@ export default function App() {
     if (importingRef.current) return;
     setBatchPickerOpen(true);
   }, []);
+  const openBatchSummary = useCallback(() => setBatchSummaryOpen(true), []);
 
   const ctxValue: AppContextValue | null = useMemo(() => {
     if (!workspace || !settings || !boot) return null;
@@ -270,11 +326,13 @@ export default function App() {
       openImport,
       openWechatImport,
       openBatchImport,
+      openBatchSummary,
+      batchJob: batchSummaryJob,
       importing,
       theme,
       setTheme: setThemeState,
     };
-  }, [workspace, settings, boot, page, activeChatId, focusMessageId, reportPreset, askPrompt, refresh, refreshSettings, navigate, toast, openImport, openWechatImport, openBatchImport, importing, theme]);
+  }, [workspace, settings, boot, page, activeChatId, focusMessageId, reportPreset, askPrompt, refresh, refreshSettings, navigate, toast, openImport, openWechatImport, openBatchImport, openBatchSummary, batchSummaryJob, importing, theme]);
 
   if (loading) {
     return (
@@ -416,6 +474,13 @@ export default function App() {
           setBatchPickerOpen(false);
           setImportPreview(preview);
         }}
+      />
+
+      <BatchSummaryModal
+        open={batchSummaryOpen}
+        onClose={() => setBatchSummaryOpen(false)}
+        job={batchSummaryJob}
+        onJob={setBatchSummaryJob}
       />
 
       <div className="toast-host" aria-live="polite">

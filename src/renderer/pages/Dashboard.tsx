@@ -63,7 +63,7 @@ function pctChange(current: number, previous: number): string {
 
 export default function Dashboard() {
   const app = useApp();
-  const { workspace, navigate, refresh, toast, openImport, openWechatImport, openBatchImport, importing, setReportPreset, openEvidence } = app;
+  const { workspace, navigate, refresh, toast, openImport, openWechatImport, openBatchImport, openBatchSummary, batchJob, importing, setReportPreset, openEvidence } = app;
   const [busy, setBusy] = useState(false);
   const now = Date.now();
   const todayKey = toDateKey(now);
@@ -177,6 +177,10 @@ export default function Dashboard() {
           <p className="page-sub">{dateLabel}</p>
         </div>
         <div className="page-actions">
+          <button className="btn secondary batch-entry-btn" onClick={openBatchSummary} title="一次勾选多个聊天，分别生成聊天总结、人物画像、记忆导图或全局自我画像">
+            {batchJob?.status === 'running' ? <span className="spinner" /> : <Sparkles size={15} />}
+            {batchJob?.status === 'running' ? '批量总结中 ' + batchJob.completed + '/' + batchJob.total : '批量 AI 总结'}
+          </button>
           <button className="btn primary" onClick={generateToday} disabled={busy}>
             {busy ? <span className="spinner" /> : todayReport ? <Sparkles size={15} /> : <Plus size={15} />}
             {busy ? '正在整理…' : todayReport ? '更新今日简报' : '生成今日简报'}

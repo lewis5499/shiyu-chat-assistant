@@ -177,7 +177,7 @@ describe('DeepSeek integration', () => {
     expect(callCount).toBe(1);
     expect(lastRequest.thinking).toEqual({ type: 'disabled' });
     expect(lastRequest.temperature).toBeDefined();
-    expect(lastRequest.max_tokens).toBe(4096);
+    expect(lastRequest.max_tokens).toBe(8192);
     expect(lastRequest.response_format).toEqual({ type: 'json_object' });
     // Reuses the stored DeepSeek report when no new message arrived.
     const again = await generateDeepSeekSummaryInWorkspace(ws, todayPeriod, 'all', config(), { now: NOW + 2000 });

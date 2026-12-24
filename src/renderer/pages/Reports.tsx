@@ -32,6 +32,7 @@ import {
   KeyPointCard,
   ProgressRow,
   Sparkline,
+  Modal,
   cx,
 } from '../components';
 import { SentimentBars, TempMiniArea, TopicDonut, VolumeAreaChart } from '../charts';
@@ -48,7 +49,7 @@ import {
   toDateKey,
 } from '../../shared/periods';
 import { reportDeltaMessages } from '../../shared/coverage';
-import type { PeriodType, Report } from '../../shared/types';
+import type { KeyPoint, PeriodType, Report } from '../../shared/types';
 import { reportToMarkdown } from '../../shared/reportFormat';
 
 function aggregateByMonth(daily: { date: string; value: number; volume: number }[]) {
@@ -103,7 +104,7 @@ const DIRECTION_META = {
 
 export default function Reports() {
   const app = useApp();
-  const { workspace, settings, refresh, toast, reportPreset, setReportPreset, openEvidence, navigate } = app;
+  const { workspace, settings, refresh, toast, reportPreset, setReportPreset, openEvidence, navigate, openBatchSummary } = app;
   const todayKey = toDateKey(Date.now());
   const [type, setType] = useState<PeriodType>(reportPreset?.periodType || 'day');
   const [anchorDate, setAnchorDate] = useState(reportPreset?.anchorDate || todayKey);
@@ -113,6 +114,7 @@ export default function Reports() {
   const [busy, setBusy] = useState(false);
   const [lastError, setLastError] = useState('');
   const [showAllProgress, setShowAllProgress] = useState(false);
+  const [detailPoint, setDetailPoint] = useState<KeyPoint | null>(null);
 
   useEffect(() => {
     if (!reportPreset) return;
@@ -219,6 +221,9 @@ export default function Reports() {
           <h1>周期总结</h1>
         </div>
         <div className="page-actions">
+          <button className="btn secondary" onClick={openBatchSummary} title="一次勾选多个聊天，分别生成聊天总结、人物画像、记忆导图或全局自我画像">
+            <Sparkles size={15} /> 批量 AI 总结
+          </button>
           {report && (
             <button
               className="btn secondary"
@@ -366,7 +371,7 @@ export default function Reports() {
                   <SectionHead icon={<CircleDot size={16} />} title="要点" right={<span className="count-meta">{report.keyPoints.length} 条</span>} />
                   {report.keyPoints.length > 0 ? (
                     <div className="report-keypoints">
-                      {report.keyPoints.map((k) => <KeyPointCard key={k.id} point={k} />)}
+                      {report.keyPoints.map((k) => <KeyPointCard key={k.id} point={k} onOpen={() => setDetailPoint(k)} />)}
                     </div>
                   ) : (
                     <EmptyState compact icon={<CircleDot size={19} />} title="还没有提炼出要点" />
@@ -506,6 +511,35 @@ export default function Reports() {
           </div>
         )}
       </div>
+
+      <Modal
+        open={!!detailPoint}
+        width={720}
+        title={detailPoint?.title || '要点详情'}
+        subtitle="要点详情 · 点击原文可核对依据"
+        onClose={() => setDetailPoint(null)}
+      >
+        {detailPoint && (
+          <div className="report-detail-point">
+            <div className="report-detail-tags">
+              <span className={cx('category-pill', `cat-${detailPoint.category}`)}>{detailPoint.category}</span>
+              <span className={`importance-label importance-${detailPoint.importance}`}>重要度：{{ high: '高', medium: '中', low: '低' }[detailPoint.importance]}</span>
+              {detailPoint.isNew && <span className="new-dot-label">新</span>}
+            </div>
+            <p className="report-detail-body">{detailPoint.detail}</p>
+            <div className="report-detail-evidence">
+              <h4>原文依据（{detailPoint.evidenceIds.length} 条）</h4>
+              <div>
+                {detailPoint.evidenceIds.map((id) => (
+                  <button key={id} type="button" className="evidence-chip" onClick={() => { setDetailPoint(null); openEvidence(id); }}>
+                    <FileText size={11} /> 查看原文
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
     </>
   );
 }

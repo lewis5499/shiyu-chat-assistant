@@ -67,3 +67,8 @@ jobs:
           app=(release/mac-universal/*.app)
           exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
           node scripts/qa-wechat-local.cjs "$app/Contents/MacOS/$exe"
+      - name: Exercise batch AI summary center with a mock provider
+        run: |
+          app=(release/mac-universal/*.app)
+          exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+          node scripts/qa-batch-summary.cjs "$app/Contents/MacOS/$exe"

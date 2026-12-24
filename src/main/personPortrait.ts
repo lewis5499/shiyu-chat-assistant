@@ -1,5 +1,6 @@
 import { chatJSON, type DeepSeekConfig } from './deepseek';
 import { SPEAKER_ATTRIBUTION_RULES } from '../shared/speakerRules';
+import { DEEP_ANALYSIS_RULES } from '../shared/analysisRules';
 import { toDateKey } from '../shared/periods';
 import {
   facets, isSource, samePerson, samplePerson, type PersonFinding, type PersonPortrait, type PortraitAction,
@@ -15,12 +16,12 @@ export function readFindings(value: unknown, sample: Message[]): PersonFinding[]
     if (!item || typeof item.facet !== 'string' || !Object.hasOwn(facets, item.facet)
         || typeof item.title !== 'string' || typeof item.detail !== 'string' || !Array.isArray(item.refs)
         || !item.refs.length || !item.refs.every((id: unknown) => typeof id === 'string' && aliases.has(id))) continue;
-    const title = item.title.trim().slice(0,48), detail = item.detail.trim().slice(0,320);
+    const title = item.title.trim().slice(0,64), detail = item.detail.trim().slice(0,520);
     if (!title || !detail || seen.has(detail)) continue;
     seen.add(detail);
     const ids = (item.refs as string[]).map(id => aliases.get(id)!);
-    result.push({ facet: item.facet, title, detail, evidenceIds: [...new Set(ids)].slice(0,4) });
-    if (result.length === 30) break;
+    result.push({ facet: item.facet, title, detail, evidenceIds: [...new Set(ids)].slice(0,6) });
+    if (result.length === 40) break;
   }
   return result;
 }
@@ -40,16 +41,22 @@ export async function changePortrait(ws: Workspace, req: PortraitAction, config:
     delete doc.analysis;
   } else if (req.action === 'generate') {
     if (!config) throw new Error('请先配置 DeepSeek 或 Ollama。');
-    const sample = samplePerson(rows.sort((a,b) => a.timestamp - b.timestamp));
+    const sample = samplePerson(rows.sort((a,b) => a.timestamp - b.timestamp), 150);
     if (!sample.length) throw new Error('没有可分析的文字消息。');
     const role = req.memberId === null ? '【本人（你）】' : '【对方】';
     const system = `${SPEAKER_ATTRIBUTION_RULES}
-只画出本次会话中 ${role} 一人的画像。所有材料均为此人发出的消息节选，不含对话另一方。只整理这个人明确自述的具体信息。
-直接用简短的中文短语做标题，正文省略主语，保留具体对象、时间、场景、原因、例外和细节。明确区分计划、已完成、曾经和当下。出现矛盾请并列日期，不替当事人判断。
-分别检查 ${JSON.stringify(facets)}。证据丰富时每个维度可写1到3条，按事实拆分，避免重复。每条引用1到4个原文编号。单次事件不要概括为习惯或稳定人格。没有证据的维度省略。
-引用、转述、玩笑、假设、提问和对别人的评价都不能当作自述。避免人格诊断、敏感身份推测、心理揣测和对关系的定性。不输出联系方式、详细住址或账号。仅返回 JSON 形如 {"items":[{"facet":"likes","title":"简短标题","detail":"具体事实","refs":["M1"]}]}。`;
-    const payload = sample.map((m,i) => ({ ref: `M${i+1}`, date: toDateKey(m.timestamp), role, text: m.text.trim().slice(0,150) }));
-    const answer = await chatJSON<{items?:unknown}>(config, system, JSON.stringify(payload), { temperature: 0.15, maxTokens: 4200 });
+${DEEP_ANALYSIS_RULES}
+只画出本次会话中 ${role} 一人的画像。所有材料均为此人发出的消息节选，不含对话另一方。只整理这个人明确自述的具体信息，不把提问、引用、转述、玩笑、假设或对别人的评价当成本人事实。
+先逐条阅读，再用下面十个维度做系统盘点，避免只抓几个显眼词：${JSON.stringify(facets)}。
+深度与细节要求：
+- 每个有证据的维度写 1–4 条，按主题合并相似记录，一个维度最多 8 条，全部最多 40 条；不要为了凑数重复同义句，也不要漏掉少见但具体的事实、数字、时间、地点、偏好、边界、承诺、目标、近况变化和相处需求。
+- 每条 detail 要用完整、具体的句子写清“谁在什么时间/场景下，表达了什么，条件、原因、程度、例外或变化是什么”，不能只复述关键词。至少包含一个可回查的具体细节；有原文语句时可用简短引语（不要长段照抄）。
+- 不只列事实，还要形成有依据的解释：哪些偏好反复出现、在不同时间/场景中是否变化、哪些承诺或边界彼此一致或冲突、当下计划与过去的说法有何差别；有矛盾并列日期与条件，不替当事人强行统一。
+- 区分“过去/曾经”“当下/计划”“已完成/未完成”，明确写出例外和不确定性。单次事件不要概括成稳定人格或习惯；证据不足不写。
+- 每条 evidence 用 1–6 个原文编号。归属不清的用中性表述；不输出电话、账号、详细住址等敏感信息。
+仅返回 JSON：{"items":[{"facet":"likes","title":"具体的中文标题（40字内）","detail":"60-260字的具体事实与解释","refs":["M1","M2"]}]}。`;
+    const payload = sample.map((m,i) => ({ ref: `M${i+1}`, date: toDateKey(m.timestamp), role, text: m.text.trim().slice(0,190) }));
+    const answer = await chatJSON<{items?:unknown}>(config, system, JSON.stringify(payload), { temperature: 0.15, maxTokens: 8192 });
     const items = readFindings(answer?.items, sample);
     if (!items.length) throw new Error('没有得到带有效原文的画像，已保留原有内容。');
     doc.analysis = { generatedAt: Date.now(), provider: config.provider ?? 'deepseek', model: config.model,
