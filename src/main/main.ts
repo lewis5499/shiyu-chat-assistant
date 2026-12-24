@@ -82,6 +82,7 @@ import {
 } from './wechatLocal';
 import { formatFullDateTime } from '../shared/periods';
 import { changePortrait } from './personPortrait';
+import { generateDeepPersonPortraitInWorkspace } from './personDeepProfile';
 import type { PortraitAction } from '../shared/people';
 import { generateDeepSeekSelfPortraitInWorkspace } from './selfPortraitAI';
 
@@ -532,6 +533,15 @@ function registerIpc(): void {
   registerWorkspaceHandler('chat:portrait', async (req: PortraitAction) => {
     const ws = store.getWorkspace();
     const chatPortraits = await changePortrait(ws, req, req.action === 'generate' ? aiConfig() : null);
+    store.replaceWorkspace({ ...ws, chatPortraits });
+    return chatPortraits;
+  });
+
+  registerWorkspaceHandler('chat:portrait-deep', async (req: { chatId: string; memberId: string | null }) => {
+    const ws = store.getWorkspace();
+    const config = aiConfig();
+    if (!config) throw new Error('生成完整详细档案需要先配置 DeepSeek API Key，或切换到本机 Ollama。');
+    const chatPortraits = await generateDeepPersonPortraitInWorkspace(ws, req, config, { now: Date.now() });
     store.replaceWorkspace({ ...ws, chatPortraits });
     return chatPortraits;
   });

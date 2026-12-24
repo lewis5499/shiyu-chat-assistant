@@ -20,7 +20,7 @@ for (const key of ['ELECTRON_RUN_AS_NODE', 'VITE_DEV_SERVER_URL', 'SHIYU_DEMO_ME
 
 let delayMs = 25;
 let calls = 0;
-const callCounts = { summary: 0, map: 0, portrait: 0, selfPortrait: 0, other: 0 };
+const callCounts = { summary: 0, map: 0, portrait: 0, selfPortrait: 0, deep: 0, other: 0 };
 let unknownPrompt = '';
 
 function firstRef(text) {
@@ -47,6 +47,18 @@ function mapPayload() {
 }
 function portraitPayload() {
   return { items: [{ facet: 'likes', title: '偏好的具体内容', detail: '这个人明确说出了一个持续性的偏好，并补充了适用场景和例外。', refs: ['M1'] }] };
+}
+function deepPayload(user) {
+  let data = {};
+  try { data = JSON.parse(user); } catch { /* ignore */ }
+  const ids = (data.rawSample || []).slice(-4).map((m) => m.id).filter(Boolean);
+  const id = ids[ids.length - 1] || '';
+  const sections = ['background', 'work', 'likes', 'boundaries', 'routine', 'goals', 'commitments', 'values', 'communication', 'changes'].map((facet) => ({
+    facet,
+    overview: '跨全部历史整理的' + facet + '维度概述，包含事实和仍待核实的空白。',
+    points: id ? [{ title: '详细细节：' + facet, detail: '这是一条从全历史记录中核对出的具体事实，写清时间、条件、变化和例外，用来验证完整详细档案比短画像更细致，且不会只受近期消息影响。', evidenceIds: [id] }] : [],
+  }));
+  return { summary: '跨全部历史整理的人物详细档案测试总览：包含长期背景、稳定偏好、近期变化与仍需核实的部分。', sections, timeline: id ? [{ period: '2026-12', change: '完整档案记录了一个跨越时间的变化节点。', evidenceIds: [id] }] : [] };
 }
 function selfPayload() {
   return {
@@ -78,6 +90,7 @@ const server = http.createServer(async (req, res) => {
   if (system.includes('会话记忆管理员')) { callCounts.summary += 1; payload = summaryPayload(user); }
   else if (system.includes('长期记忆整理师')) { callCounts.map += 1; payload = mapPayload(); }
   else if (system.includes('只画出本次会话中')) { callCounts.portrait += 1; payload = portraitPayload(); }
+  else if (system.includes('长期人物档案整理师')) { callCounts.deep += 1; payload = deepPayload(user); }
   else if (system.includes('自我成长教练')) { callCounts.selfPortrait += 1; payload = selfPayload(); }
   else { callCounts.other += 1; unknownPrompt = system.slice(0, 120); }
   if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
@@ -198,6 +211,30 @@ async function main() {
   delayMs = 25;
   await page.locator('.modal-footer').getByRole('button', { name: '关闭', exact: true }).click();
   assert.equal(await page.getByRole('dialog', { name: '批量 AI 总结' }).count(), 0);
+
+  // Open a chat that just got batch portraits and generate the separate full-history detail profile.
+  await page.locator('.rail').getByRole('button', { name: '聊天', exact: true }).click();
+  await page.locator('.chat-row').filter({ hasText: '周然' }).first().click();
+  await page.locator('.tabs').getByRole('button', { name: /人物画像/ }).click();
+  await page.locator('.person-panel').waitFor();
+  await page.getByRole('button', { name: /AI 完整详细档案/ }).first().click();
+  await page.getByRole('dialog', { name: 'AI 完整详细档案' }).waitFor();
+  await page.getByRole('button', { name: '开始生成完整档案', exact: true }).click();
+  await page.locator('.person-deep-document').waitFor({ timeout: 30000 });
+  assert.equal(callCounts.deep, 1);
+  assert.equal(await page.locator('.person-deep-index-card').count(), 10, 'all ten facets are present in the detail profile');
+  assert.ok((await page.locator('.person-deep-lead').innerText()).includes('跨全部历史'));
+  assert.ok(await page.locator('.person-deep-timeline article').count(), 'timeline is rendered');
+  await page.locator('.person-deep-index-card').first().click();
+  await page.locator('.person-deep-point').first().waitFor();
+  assert.ok((await page.locator('.person-deep-point').first().innerText()).includes('详细细节'));
+  await page.locator('.modal-footer').getByRole('button', { name: '返回总览', exact: true }).click();
+  await page.locator('.person-deep-timeline').waitFor();
+  await page.locator('.modal-footer').getByRole('button', { name: '关闭', exact: true }).click();
+  await page.locator('.person-deep-teaser').waitFor();
+  assert.ok(await page.locator('.person-deep-open').count() > 0, 'each facet card can open the detailed profile');
+  console.log('OK detailed full-history portrait generated and clickable from facet cards');
+
   assert.deepEqual(errors, [], 'renderer errors: ' + errors.join(' | '));
   console.log('ALL BATCH SUMMARY QA CHECKS PASSED', path.relative(root, dir));
 }

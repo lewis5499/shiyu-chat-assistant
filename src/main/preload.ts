@@ -14,6 +14,7 @@ const api: ShiYuAPI = {
   getWorkspace: () => invoke('workspace:get'),
   generateSummary: (req) => invoke('summary:generate', req),
   changePortrait: (req) => invoke('chat:portrait', req),
+  generatePersonDeepProfile: (req) => invoke('chat:portrait-deep', req),
   summarizeChat: (req) => invoke('chat:summarize', req),
   correctChatSummary: (req) => invoke('chat:correct-summary', req),
   generateChatMemoryMap: (req) => invoke('chat:generate-memory-map', req),

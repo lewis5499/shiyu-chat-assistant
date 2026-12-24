@@ -44,9 +44,16 @@ export async function changePortrait(ws: Workspace, req: PortraitAction, config:
     const sample = samplePerson(rows.sort((a,b) => a.timestamp - b.timestamp), 150);
     if (!sample.length) throw new Error('没有可分析的文字消息。');
     const role = req.memberId === null ? '【本人（你）】' : '【对方】';
+    const priorItems = (old?.analysis?.items || [])
+      .filter((item) => item.evidenceIds.length && item.evidenceIds.every((id) => rows.some((m) => m.id === id)))
+      .slice(-24);
+    const priorBlock = priorItems.length
+      ? `\n【上一版画像中的要点 · 历史保护】以下是从更早的原文中已经确认的事实；本次节选没有出现，不代表它失效。仍成立的请尽量保留（可以合并到同维度，但不能静默丢掉不同的具体事实）；如有新证据更新或否定，写清新的时间和结论。\n${priorItems.map((item) => `- ${facets[item.facet]}｜${item.title}：${item.detail.slice(0, config.provider === 'ollama' ? 110 : 220)}`).join('\n')}\n`
+      : '';
     const system = `${SPEAKER_ATTRIBUTION_RULES}
 ${DEEP_ANALYSIS_RULES}
 只画出本次会话中 ${role} 一人的画像。所有材料均为此人发出的消息节选，不含对话另一方。只整理这个人明确自述的具体信息，不把提问、引用、转述、玩笑、假设或对别人的评价当成本人事实。
+${priorBlock}
 先逐条阅读，再用下面十个维度做系统盘点，避免只抓几个显眼词：${JSON.stringify(facets)}。
 深度与细节要求：
 - 每个有证据的维度写 1–4 条，按主题合并相似记录，一个维度最多 8 条，全部最多 40 条；不要为了凑数重复同义句，也不要漏掉少见但具体的事实、数字、时间、地点、偏好、边界、承诺、目标、近况变化和相处需求。

@@ -16,11 +16,46 @@ export type Facet = keyof typeof facets;
 export const facetKeys = Object.keys(facets) as Facet[];
 export interface PersonKey { chatId: string; memberId: string | null }
 export interface PersonFinding { facet: Facet; title: string; detail: string; evidenceIds: string[] }
+export interface PersonDeepPoint {
+  title: string;
+  detail: string;
+  evidenceIds: string[];
+  /** True when this point is carried forward from a previous detailed profile. */
+  carried?: boolean;
+}
+export interface PersonDeepSection {
+  facet: Facet;
+  overview: string;
+  points: PersonDeepPoint[];
+}
+export interface PersonDeepTimelineItem {
+  period: string;
+  change: string;
+  evidenceIds: string[];
+}
+/** A separate, full-history profile. It is a snapshot and does not replace the short findings. */
+export interface PersonDeepProfile {
+  generatedAt: number;
+  provider: 'deepseek' | 'ollama';
+  model: string;
+  sourceCount: number;
+  textCount: number;
+  sampleCount: number;
+  digestCount: number;
+  coveredFrom?: number;
+  coveredTo?: number;
+  summary: string;
+  sections: PersonDeepSection[];
+  timeline: PersonDeepTimelineItem[];
+  carriedFrom?: number;
+}
 export interface PersonPortrait extends PersonKey {
   note: string;
   analysis?: {
     generatedAt: number; provider: 'deepseek' | 'ollama'; model: string;
     sourceCount: number; sampleCount: number; items: PersonFinding[];
+    /** Added in 1.3.1: user-triggered full-history detail; absent for older portraits. */
+    deep?: PersonDeepProfile;
   };
 }
 export type PortraitAction = PersonKey & ({ action: 'generate' | 'clear' } | { action: 'note'; note: string });
@@ -161,6 +196,22 @@ export function samplePerson(rows: Message[], limit = 150) {
   return [...result.values()].sort((a,b) => a.timestamp - b.timestamp);
 }
 
+function validDeepProfile(raw: any, doc: PersonPortrait): boolean {
+  if (!raw || typeof raw !== 'object' || !Number.isFinite(raw.generatedAt) || !['deepseek', 'ollama'].includes(raw.provider)
+      || typeof raw.model !== 'string' || !Number.isSafeInteger(raw.sourceCount) || !Number.isSafeInteger(raw.textCount)
+      || !Number.isSafeInteger(raw.sampleCount) || !Number.isSafeInteger(raw.digestCount)
+      || typeof raw.summary !== 'string' || !Array.isArray(raw.sections) || !Array.isArray(raw.timeline)) return false;
+  if ((raw.coveredFrom !== undefined && !Number.isFinite(raw.coveredFrom)) || (raw.coveredTo !== undefined && !Number.isFinite(raw.coveredTo))) return false;
+  if (raw.carriedFrom !== undefined && !Number.isFinite(raw.carriedFrom)) return false;
+  if (!raw.sections.every((section: any) => section && typeof section.facet === 'string' && Object.hasOwn(facets, section.facet)
+      && typeof section.overview === 'string' && Array.isArray(section.points)
+      && section.points.every((point: any) => point && typeof point.title === 'string' && typeof point.detail === 'string'
+        && Array.isArray(point.evidenceIds) && point.evidenceIds.length > 0))) return false;
+  if (!raw.timeline.every((item: any) => item && typeof item.period === 'string' && typeof item.change === 'string'
+      && Array.isArray(item.evidenceIds) && item.evidenceIds.length > 0)) return false;
+  return true;
+}
+
 export function validPortraits(input: unknown, messages: Message[]) {
   if (!Array.isArray(input)) return false;
   if (!input.length) return true;
@@ -180,6 +231,7 @@ export function validPortraits(input: unknown, messages: Message[]) {
         || typeof a.model !== 'string' || !Number.isSafeInteger(a.sourceCount) || !Number.isSafeInteger(a.sampleCount)
         || a.sampleCount < 1 || a.sampleCount > 150 || a.sourceCount < a.sampleCount
         || !Array.isArray(a.items) || !a.items.length || a.items.length > 40) return false;
+    if (a.deep !== undefined && !validDeepProfile(a.deep, doc)) return false;
     for (const row of a.items) {
       if (!row || typeof row.facet !== 'string' || !Object.hasOwn(facets, row.facet)
           || typeof row.title !== 'string' || !row.title || row.title.length > 64
