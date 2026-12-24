@@ -43,19 +43,53 @@ const app = Object.assign(new EventEmitter(), {
   requestSingleInstanceLock: () => true, whenReady: () => Promise.resolve(), setPath: noop, getPath:() => tmp, quit: noop,
 });
 const handlers = new Map();
-const contents = Object.assign(new EventEmitter(), {mainFrame:{},setWindowOpenHandler:noop,send:noop});
+const contents = Object.assign(new EventEmitter(), {mainFrame:{},isDestroyed:()=>false,setWindowOpenHandler:noop,send:noop});
 const event = {sender:contents,senderFrame:contents.mainFrame};
+const rendererBus = new EventEmitter();
+let nativeWindow;
+class TestWindow extends EventEmitter {
+  webContents = contents;
+  max = false;
+  min = false;
+  visible = false;
+  full = false;
+  skip = false;
+  constructor(options) {
+    super();
+    assert.equal(options.maximizable, true);
+    assert.equal(options.minimizable, true);
+    assert.equal(options.transparent, undefined);
+    assert.ok(options.width <= 1440 && options.height <= 900);
+    nativeWindow = this;
+  }
+  isDestroyed() { return false; }
+  isFullScreen() { return this.full; }
+  isMaximized() { return this.max; }
+  isMinimized() { return this.min; }
+  isVisible() { return this.visible; }
+  loadFile() { this.emit('ready-to-show'); }
+  setFullScreen(value) { this.full = value; this.emit(value ? 'enter-full-screen' : 'leave-full-screen'); }
+  maximize() { this.max = true; this.emit('maximize'); }
+  unmaximize() { this.max = false; this.emit('unmaximize'); }
+  minimize() { this.min = true; this.emit('minimize'); }
+  restore() { this.min = false; this.emit('restore'); }
+  hide() { this.visible = false; this.emit('hide'); }
+  show() { this.visible = true; this.emit('show'); }
+  setSkipTaskbar(value) { this.skip = value; }
+  focus() {}
+}
+contents.send = (name, payload) => rendererBus.emit(name,event,structuredClone(payload));
 let api;
 const electron = {
   screen:{getCursorScreenPoint:()=>({x:0,y:0}), getDisplayNearestPoint:()=>({workAreaSize:{width:1440,height:900}})},
   app, Menu:{setApplicationMenu:noop,buildFromTemplate:noop},
   protocol:{registerSchemesAsPrivileged:noop,handle:noop},safeStorage:{isEncryptionAvailable:()=>false},
-  BrowserWindow:class extends EventEmitter { webContents=contents; loadFile() {} isDestroyed(){return false;} },
+  BrowserWindow:TestWindow,
   Tray:class extends EventEmitter { setToolTip(){} setContextMenu(){} destroy(){} },
   nativeImage:{createFromPath:()=>({ isEmpty:()=>true })},
   dialog:{showErrorBox: (_,s)=>{throw Error(s)},showOpenDialog: async()=>({filePaths:[backup]}),showSaveDialog: async()=>({filePath:backup})},
   ipcMain:{handle:(channel, handler)=>handlers.set(channel,handler)},
-  ipcRenderer:{invoke:async(channel,...args)=>structuredClone(await handlers.get(channel)(event,...structuredClone(args)))},
+  ipcRenderer:{on:rendererBus.on.bind(rendererBus),removeListener:rendererBus.removeListener.bind(rendererBus),invoke:async(channel,...args)=>structuredClone(await handlers.get(channel)(event,...structuredClone(args)))},
   contextBridge:{exposeInMainWorld:(_,bridge)=>{api=bridge;}},
 };
 function load(name) {
@@ -71,6 +105,29 @@ async function run(){
   await new Promise(resolve=>setImmediate(resolve));
   const boot=await api.bootstrap();
   assert.equal(boot.workspace.messages.length,0);
+  const events = [];
+  const stop = api.onWindowState(state => events.push(state));
+  await api.toggleMaximizeWindow();
+  assert.equal(events.at(-1).maximized,true);
+  await api.minimizeWindow();
+  assert.equal((await api.getWindowState()).minimized,true);
+  assert.equal(nativeWindow.skip,false);
+  assert.equal(nativeWindow.visible,true);
+  nativeWindow.restore();
+  assert.equal(events.at(-1).minimized,false);
+  assert.equal(events.at(-1).maximized,true);
+  await api.toggleMaximizeWindow();
+  assert.equal(events.at(-1).maximized,false);
+  nativeWindow.setFullScreen(true);
+  assert.equal(events.at(-1).fullscreen,true);
+  await api.toggleMaximizeWindow();
+  assert.equal(events.at(-1).fullscreen,false);
+  assert.equal(nativeWindow.isMaximized(),false);
+  stop();
+  const count = events.length;
+  nativeWindow.maximize();
+  assert.equal(events.length,count);
+  console.log('PASS packaged maximize, minimize, restore, fullscreen exit and event cleanup (simulated native window)');
   const t=new Date(2026,2,10,11).getTime();
   const rows=Array.from({length:155},(_,i)=>({id:i+1,sender:'me',senderName:'我',isSelf:true,time:t+i*1000,text:i===0?'海棠项目合同需要周五确认':'海棠项目测试消息 '+i}));
   const write=()=>fs.writeFileSync(input, JSON.stringify({platform:'wechat',chats:[{id:'team',name:'海棠项目',messages:rows}]}));
@@ -91,6 +148,11 @@ async function run(){
   assert.equal((await api.getWorkspace()).chats.length,1);
   console.log('PASS packaged files, preload, main IPC, worker, two-file selection, late update, duplicate skip');
   const first=(await api.getWorkspace()).messages[0];
+  const portraitTarget = {chatId:first.chatId,memberId:first.isSelf ? null : first.senderId};
+  const portraits=await api.changePortrait({...portraitTarget,action:'note',note:'只在本机'});
+  assert.equal(portraits[0].note,'只在本机');
+  await assert.rejects(api.changePortrait({...portraitTarget,action:'generate'}),/配置/);
+  assert.equal((await api.getWorkspace()).chatPortraits[0].note,'只在本机');
   const inputTask={title:'审查合同',detail:'',status:'todo',priority:'high',date:'2026-03-11',messageId:first.id};
   const task=(await api.saveTask(inputTask)).tasks[0];
   const edit=(await api.saveTask({...inputTask,title:'复核合同',id:task.id,updatedAt:task.updatedAt})).tasks[0];
@@ -128,6 +190,9 @@ async function run(){
   const restored=await api.restoreWorkspaceBackup();
   assert.equal(restored.workspace.messages.length,156);
   assert.equal(restored.workspace.wechatSync,undefined);
+  assert.equal(restored.workspace.chatPortraits[0].note,'只在本机');
+  assert.equal((await api.changePortrait({...portraitTarget,action:'note',note:''})).length,0);
+  console.log('PASS packaged portrait note, unavailable model, backup restore and removal');
   assert.ok((await api.resetDemo()).demo);
   console.log('PASS scoped consent enforcement, changed-file rejection, archive round trip, clear, restore, demo');
 }

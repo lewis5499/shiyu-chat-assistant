@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { it, expect } from 'vitest';
 import { AppContext, type AppContextValue } from '../src/renderer/context';
 import Chats from '../src/renderer/pages/Chats';
+import { usePeople, PortraitPanel } from '../src/renderer/pages/ChatPeople';
 import Work from '../src/renderer/pages/Work';
 import Settings from '../src/renderer/pages/Settings';
 import Ask from '../src/renderer/pages/Ask';
@@ -53,4 +54,27 @@ it('allows restoring backups on a completely empty workspace', () => {
   const button=html.split('<button').find(s=>s.split('</button>')[0].includes('从备份恢复'));
   expect(button).toBeTruthy();
   expect(button!.split('>')[0]).not.toContain('disabled');
+});
+
+it('renders both profiles without a prior summary and preserves speaker scope in the details', () => {
+  const data=structuredClone(ws);
+  data.messages=[
+    {...data.messages[0],text:'我喜欢烘焙'},
+    {...data.messages[1],text:'我喜欢骑行', isSelf:true, senderId:'self', senderName:'本人'},
+    {...data.messages[2],text:'我不吃辣'},
+  ];
+  const markup=render(createElement(Chats),data);
+  expect(markup).toContain('查看对方画像');
+  expect(markup).toContain('查看我的画像');
+  function Panel() {
+    const people=usePeople(data.chats[0],data.messages,[]);
+    return createElement(PortraitPanel,{people});
+  }
+  const panel=render(createElement(Panel),data);
+  expect(panel).toContain('我喜欢烘焙');
+  expect(panel).toContain('我不吃辣');
+  expect(panel).not.toContain('我喜欢骑行');
+  expect(panel).toContain('AI 深入分析');
+  expect(panel).toContain('原文线索');
+  expect(panel).toContain('暂缺明确线索');
 });

@@ -29,5 +29,5 @@ npm run dist:mac
 
 echo ""
 echo "✅ 构建完成。DMG / ZIP 与 RELEASE_CHECKSUMS-mac.txt 位于 release/。"
-echo "   如果未配置 Apple Developer ID 签名与公证，首次打开请右键 App → 打开（或系统设置 → 隐私与安全性 → 仍要打开）。"
+echo "   这是临时签名测试包，需要 macOS 13 或更高版本。正式签名及公证请参阅 docs/SHIYU-1.2.md。"
 open release || true
