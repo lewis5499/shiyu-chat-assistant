@@ -213,17 +213,22 @@ async function main() {
   assert.equal(finished.failed, 0);
   assert.equal(finished.succeeded, finished.total);
   assert.equal(finished.completed, finished.total);
-  assert.ok(callCounts.summary >= before.chats.length);
+  // The demo seeds long-term contexts through yesterday. Depending on the CI
+  // runner's local hour, today's demo messages may not exist yet, so some chats
+  // can already have a ready summary. Never hardcode all eight summaries.
+  const summaryTasks = finished.results.filter((result) => result.aspect === 'chatSummary');
+  assert.ok(summaryTasks.length >= 1, 'at least one chat should need a summary task');
+  assert.ok(callCounts.summary >= summaryTasks.length, 'each summary task must call the AI at least once');
   assert.ok(callCounts.map >= before.chats.length);
   assert.equal(callCounts.selfPortrait, 1);
   assert.equal(callCounts.other, 0, 'unexpected prompt: ' + unknownPrompt.slice(0, 80));
-  console.log('OK batch finished:', { total: finished.total, summary: callCounts.summary, map: callCounts.map, portrait: callCounts.portrait, selfPortrait: callCounts.selfPortrait });
+  console.log('OK batch finished:', { total: finished.total, summaryTasks: summaryTasks.length, summary: callCounts.summary, map: callCounts.map, portrait: callCounts.portrait, selfPortrait: callCounts.selfPortrait });
 
   await page.locator('.batch-result-hero.is-done').waitFor();
   await sleep(700);
   const after = await ws();
   const aiTasks = after.tasks.filter((task) => task.title.includes('批量测试的后续安排'));
-  assert.equal(aiTasks.length, before.chats.length, 'one explicit AI task per chat, no regex false positives');
+  assert.equal(aiTasks.length, summaryTasks.length, 'one explicit AI task per generated chat summary, no regex false positives');
   assert.ok(aiTasks.every((task) => task.origin === 'deepseek' && task.sourceMessageIds.length === 1));
   assert.ok(after.chats.every((chat) => after.contexts[chat.id]?.initialComplete), 'all selected chats got a context');
   assert.ok(after.chats.every((chat) => after.contexts[chat.id]?.memoryMap), 'all selected chats got a memory map');
