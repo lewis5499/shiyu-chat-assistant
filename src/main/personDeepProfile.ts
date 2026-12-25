@@ -202,6 +202,7 @@ ${DEEP_ANALYSIS_RULES}
     summary,
     sections,
     timeline: timeline.slice(0, 16),
+    ...(oldDeep?.personality ? { personality: oldDeep.personality } : {}),
     ...(oldDeep || carriedAny ? { carriedFrom: oldDeep?.generatedAt ?? now } : {}),
   };
   const doc: PersonPortrait = { chatId: req.chatId, memberId: req.memberId, note: oldDoc.note || '', analysis: { ...oldDoc.analysis, deep } };

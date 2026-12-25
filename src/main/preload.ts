@@ -15,6 +15,7 @@ const api: ShiYuAPI = {
   generateSummary: (req) => invoke('summary:generate', req),
   changePortrait: (req) => invoke('chat:portrait', req),
   generatePersonDeepProfile: (req) => invoke('chat:portrait-deep', req),
+  generatePersonPersonality: (req) => invoke('chat:portrait-personality', req),
   summarizeChat: (req) => invoke('chat:summarize', req),
   correctChatSummary: (req) => invoke('chat:correct-summary', req),
   generateChatMemoryMap: (req) => invoke('chat:generate-memory-map', req),

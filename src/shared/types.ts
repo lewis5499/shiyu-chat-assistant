@@ -615,6 +615,7 @@ export interface ShiYuAPI {
   generateSummary(req: SummaryRequest): Promise<SummaryResponse>;
   changePortrait(req: PortraitAction): Promise<PersonPortrait[]>;
   generatePersonDeepProfile(req: { chatId: string; memberId: string | null }): Promise<PersonPortrait[]>;
+  generatePersonPersonality(req: { chatId: string; memberId: string | null }): Promise<PersonPortrait[]>;
   summarizeChat(req: ChatSummaryRequest): Promise<ChatSummaryResponse>;
   removeQuestion(id: string): Promise<Workspace>;
   sendQuestion(req: AskRequest): Promise<QAEntry>;

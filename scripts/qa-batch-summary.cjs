@@ -20,7 +20,7 @@ for (const key of ['ELECTRON_RUN_AS_NODE', 'VITE_DEV_SERVER_URL', 'SHIYU_DEMO_ME
 
 let delayMs = 25;
 let calls = 0;
-const callCounts = { summary: 0, map: 0, portrait: 0, selfPortrait: 0, deep: 0, other: 0 };
+const callCounts = { summary: 0, map: 0, portrait: 0, selfPortrait: 0, deep: 0, personality: 0, other: 0 };
 let unknownPrompt = '';
 
 function firstRef(text) {
@@ -60,6 +60,60 @@ function deepPayload(user) {
   }));
   return { summary: '跨全部历史整理的人物详细档案测试总览：包含长期背景、稳定偏好、近期变化与仍需核实的部分。', sections, timeline: id ? [{ period: '2026-12', change: '完整档案记录了一个跨越时间的变化节点。', evidenceIds: [id] }] : [] };
 }
+function personalityPayload(user) {
+  let data = {};
+  try { data = JSON.parse(user); } catch { /* ignore */ }
+  const ids = [...(data.rawSample || []).map((m) => m.id), ...((data.deepSections || []).flatMap((s) => (s.points || []).flatMap((p) => p.evidenceIds || [])))].filter(Boolean);
+  const id = ids[ids.length - 1] || '';
+  const evidence = id ? [id] : [];
+  const codes = ['Te', 'Ti', 'Fe', 'Fi', 'Se', 'Si', 'Ne', 'Ni'];
+  const functions = codes.map((code, i) => code === 'Se'
+    ? { code, strength: 0, level: 'unclear', insight: '现有记录不足以判断这个功能。', evidenceIds: [], watch: '在具体事件里观察。' }
+    : { code, strength: i === 0 ? 5 : i < 3 ? 4 : 2, level: i === 0 ? 'high' : i < 3 ? 'high' : 'mid', insight: code + ' 在这段聊天里有较具体的表现，会体现在安排、感受和边界上。', evidenceIds: evidence, watch: '找一次相反表现来核对。' });
+  const dynamics = [
+    { role: 'persona', insight: '在关系里常呈现体贴、稳定的一面，会先照顾气氛。', evidenceIds: evidence, alternative: '也可能只是这段关系的相处方式。' },
+    { role: 'shadow', insight: '不太愿意直接说疲惫和不满，可能先自己消化。', evidenceIds: evidence, alternative: '也可能只是谨慎，而不是压抑。' },
+    { role: 'complex', insight: '反复出现“不要麻烦别人”的主题，会先自己扛。', evidenceIds: evidence, alternative: '也可能来自现实责任感。' },
+    { role: 'growth', insight: '练习表达自己的需要，同时允许别人靠近。', evidenceIds: evidence, alternative: '成长方向不是另一条人格结论。' },
+  ];
+  return {
+    confidence: 'high',
+    summary: '这是一个重视自主和关系温度的人；表达前会先观察，压力下更愿意先自己消化，再找信任的人说。核心需要是被尊重、被看见和拥有选择；相处时给出选项和空间，比替他做决定更容易让 ta 打开。',
+    jung: {
+      summary: '八维中 Fi、Ne、Si 较常出现，Te 在安排事情时也能看到；这些只是这段聊天里的显现程度，不是能力排序。',
+      caveat: '这是聊天文字里的观察，不是正式测评或人格定论。', functions, typeHints: [{ label: 'INFP 式倾向（Fi–Ne）', reason: '仅作检索线索，不足以确定类型。' }], dynamics,
+    },
+    humanistic: {
+      summary: '核心需要是被尊重、被看见和拥有选择；在安全关系里愿意表达和成长。',
+      needs: [
+        { name: '自主', description: '希望自己的选择被尊重，不喜欢被替自己做决定。', when: '计划、工作或边界被推动时最明显。', evidenceIds: evidence, support: '先给选项和空间，再表达你的想法。' },
+        { name: '被看见', description: '需要别人注意到 ta 的认真和体贴，而不只是得到帮助。', when: '长期照顾别人之后，或被当作理所当然时最明显。', evidenceIds: evidence, support: '具体说出你欣赏的是哪一点。' },
+      ],
+      selfWorth: '事情做得好、关系顺利时更容易觉得自己有价值；累了或没帮上忙时会苛责自己。',
+      growthDirection: '把自己的需要当作正常的事，而不是要先证明自己才配得到照顾。',
+      supportiveStance: ['先问对方是想要倾听还是建议。', '尊重节奏和选择，不替对方做决定。'],
+    },
+    psychology: {
+      summary: '情绪表达偏温和；压力下容易先独自消化，再找可信的人说。',
+      dimensions: [
+        { key: 'emotion', insight: '情绪表达克制、语气温和，信任后才说深层感受。', evidenceIds: evidence, alternative: '也可能是当前聊天更放松。', watch: '看 ta 说没事时是否有不同表现。' },
+        { key: 'stress', insight: '压力下可能先自己扛一阵，再找信得过的人说。', evidenceIds: evidence, alternative: '也可能只是当前场景没有表达。', watch: '问 ta 最近累时怎么恢复。' },
+        { key: 'attachment', insight: '需要一定空间才会靠近，稳定和可预测比热烈更重要。', evidenceIds: evidence, alternative: '可能是关系阶段的谨慎。', watch: '观察联系变少或计划被打乱时的反应。' },
+        { key: 'defense', insight: '会用先讲道理、先照顾别人来绕开自己的负面情绪。', evidenceIds: evidence, alternative: '也可能是沟通习惯。', watch: '留意说没关系但继续提及时的表现。' },
+        { key: 'decision', insight: '做决定前会先想清楚并收集信息，不喜欢被推着走。', evidenceIds: evidence, alternative: '有时也会用拖延避免冲突。', watch: '看时间紧的选择里如何取舍。' },
+        { key: 'identity', insight: '看重可靠、真诚和独立，想成为能照顾自己也照顾别人的人。', evidenceIds: evidence, alternative: '也可能是对“懂事”角色的认同。', watch: '问 ta 若不用照顾任何人，理想的一天是什么样。' },
+      ],
+      strengths: [{ title: '细致体贴', detail: '能记住别人说过的细节，并在行动里体现出来。', evidenceIds: evidence }],
+      tensions: [{ title: '照顾他人和表达自己', detail: '一方面想顾全关系，一方面怕自己的需要成为负担。', evidenceIds: evidence }],
+    },
+    guide: {
+      do: ['给选项而不是直接替 ta 决定。', '具体说出一件你欣赏 ta 的小事。', '先确认 ta 是想被听见还是需要建议。', '聊不下去时给空间，约好下次继续。'],
+      avoid: ['用“你想太多了”否定感受。', '在没有问过的情况下替 ta 安排。', '把一次退缩当成不在乎。'],
+      questions: ['你最近一次觉得被理解，是什么情况？', '如果完全不用照顾别人的感受，你会怎么选？', '累的时候你更希望别人怎么靠近？', '哪些时刻会让你觉得自己需要退一步？'],
+    },
+    limits: ['只来自聊天文字，不能代表现实中的所有表现。', '关系阶段和近期事件会影响这段观察。'],
+  };
+}
 function selfPayload() {
   return {
     headline: '批量测试：看重清晰与可靠的你', overview: '从多个聊天的总结看，你重视把事情说清楚，也愿意主动确认时间与边界，同时容易在关系里先承担责任。',
@@ -91,6 +145,7 @@ const server = http.createServer(async (req, res) => {
   else if (system.includes('长期记忆整理师')) { callCounts.map += 1; payload = mapPayload(); }
   else if (system.includes('只画出本次会话中')) { callCounts.portrait += 1; payload = portraitPayload(); }
   else if (system.includes('长期人物档案整理师')) { callCounts.deep += 1; payload = deepPayload(user); }
+  else if (system.includes('立体人格分析助手')) { callCounts.personality += 1; payload = personalityPayload(user); }
   else if (system.includes('自我成长教练')) { callCounts.selfPortrait += 1; payload = selfPayload(); }
   else { callCounts.other += 1; unknownPrompt = system.slice(0, 120); }
   if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
@@ -234,6 +289,32 @@ async function main() {
   await page.locator('.person-deep-teaser').waitFor();
   assert.ok(await page.locator('.person-deep-open').count() > 0, 'each facet card can open the detailed profile');
   console.log('OK detailed full-history portrait generated and clickable from facet cards');
+
+  // Generate the separate, evidence-linked whole-person reading on top of the deep profile.
+  await page.locator('.person-psy-trigger').click();
+  await page.getByRole('dialog', { name: '立体人格分析' }).waitFor();
+  await page.locator('.person-psy-empty').waitFor();
+  await page.getByRole('button', { name: '开始生成立体人格分析', exact: true }).click();
+  await page.locator('.person-psy-document').waitFor({ timeout: 30000 });
+  assert.equal(callCounts.personality, 1);
+  assert.equal(callCounts.other, 0, 'unexpected personality prompt: ' + unknownPrompt.slice(0, 120));
+  assert.equal(await page.locator('.person-jung-card').count(), 8, 'all eight Jung functions are shown');
+  assert.equal(await page.locator('.person-psy-dim').count(), 6, 'all six psychology dimensions are shown');
+  assert.equal(await page.locator('.person-need-card').count(), 2, 'humanistic needs are shown');
+  assert.ok((await page.locator('.person-psy-document').innerText()).includes('核心需求'));
+  assert.ok((await page.locator('.person-psy-document').innerText()).includes('荣格八维'));
+  assert.ok(await page.locator('.person-psy-guide').count() > 0, 'interaction guide is shown');
+  await page.locator('.person-psy-regen').getByRole('button', { name: '重新生成人格分析', exact: true }).click();
+  assert.ok((await page.locator('.person-psy-regen').innerText()).includes('确认重新生成'));
+  await page.locator('.person-psy-regen').getByRole('button', { name: '取消', exact: true }).click();
+  await page.locator('.modal-footer').getByRole('button', { name: '关闭', exact: true }).click();
+  await page.locator('.person-deep-teaser').waitFor();
+  assert.ok((await page.locator('.person-deep-teaser').innerText()).includes('含立体人格分析'));
+  await page.locator('.person-psy-trigger').click();
+  await page.locator('.person-psy-document').waitFor();
+  assert.ok((await page.locator('.person-psy-document').innerText()).includes('核心需求'));
+  await page.locator('.modal-footer').getByRole('button', { name: '关闭', exact: true }).click();
+  console.log('OK Jung eight functions, humanistic needs, psychology and interaction guide rendered with evidence');
 
   assert.deepEqual(errors, [], 'renderer errors: ' + errors.join(' | '));
   console.log('ALL BATCH SUMMARY QA CHECKS PASSED', path.relative(root, dir));

@@ -1,16 +1,24 @@
 import { useMemo, useState } from 'react';
-import { ArrowUpRight, BookOpen, ChevronRight, Clock3, MessageSquareQuote, PencilLine, Sparkles, UserRound, UsersRound } from 'lucide-react';
+import { ArrowUpRight, BookOpen, Brain, ChevronRight, Clock3, MessageSquareQuote, PencilLine, Sparkles, UserRound, UsersRound } from 'lucide-react';
 import { chatSpeakers, describePerson, facetKeys, facets, samePerson, type Facet, type PersonDeepProfile, type PersonDeepSection, type PersonPortrait, type PortraitAction } from '../../shared/people';
 import { formatFullDateTime, toDateKey } from '../../shared/periods';
 import type { Chat, Message } from '../../shared/types';
 import { useApp } from '../context';
 import { Modal } from '../components';
+import { PersonPersonalityModal } from './PersonPersonalityModal';
 import './people.css';
 
 const empty: Message[] = [];
 const number = (n: number) => n.toLocaleString('zh-CN');
 const short = (s: string, limit = 90) => s.length > limit ? s.slice(0, limit) + '…' : s;
 const hour = (n: number) => String(n).padStart(2, '0') + ':00';
+function collectEvidenceIds(value: unknown, out: Set<string>, depth = 0) {
+  if (!value || typeof value !== 'object' || depth > 7) return;
+  if (Array.isArray(value)) { for (const item of value) collectEvidenceIds(item, out, depth + 1); return; }
+  const record = value as Record<string, unknown>;
+  if (Array.isArray(record.evidenceIds)) for (const id of record.evidenceIds) if (typeof id === 'string') out.add(id);
+  for (const [key, item] of Object.entries(record)) if (key !== 'evidenceIds') collectEvidenceIds(item, out, depth + 1);
+}
 
 export function usePeople(chat: Chat | undefined, messages: Message[], docs: PersonPortrait[] | undefined) {
   const [chosen, select] = useState<{ chatId: string; id: string }>();
@@ -134,7 +142,7 @@ function DeepEvidence({ ids, lookup }: { ids: string[]; lookup: Map<string, Mess
 }
 
 function PersonDeepModal({
-  open, facet, deep, lookup, which, infoTotal, onFacet, onClose,
+  open, facet, deep, lookup, which, infoTotal, onFacet, onClose, onOpenPersonality,
 }: {
   open: boolean;
   facet: Facet | null;
@@ -144,6 +152,7 @@ function PersonDeepModal({
   infoTotal: number;
   onFacet: (facet: Facet | null) => void;
   onClose: () => void;
+  onOpenPersonality: () => void;
 }) {
   const section = facet ? deep.sections.find((item) => item.facet === facet) : null;
   const totalPoints = deep.sections.reduce((sum, item) => sum + item.points.length, 0);
@@ -162,6 +171,12 @@ function PersonDeepModal({
   >
     {!section ? <div className="person-deep-document">
       <p className="person-deep-lead">{deep.summary}</p>
+      <button type="button" className="person-psy-cta" onClick={onOpenPersonality}>
+        <Brain size={19}/>
+        <div><b>{deep.personality ? '查看立体人格分析' : 'AI 立体人格分析'}</b>
+          <span>荣格八维 · 人本主义需求 · 心理学视角 · 相处指南{deep.personality ? ' · 已生成' : '（再调用一次 AI）'}</span></div>
+        <ChevronRight size={16}/>
+      </button>
       <div className="person-deep-meta">
         <span><b>{number(deep.sourceCount)}</b> 条成员发言</span>
         <span><b>{number(deep.textCount)}</b> 条可分析文字</span>
@@ -220,10 +235,13 @@ export function PortraitPanel({ people }: { people: People }) {
   const [filter, setFilter] = useState<Facet | ''>('');
   const [deepView, setDeepView] = useState<{ facet: Facet | null } | null>(null);
   const [pendingDeepFacet, setPendingDeepFacet] = useState<Facet | null>(null);
+  const [personalityOpen, setPersonalityOpen] = useState(false);
+  const [personalityBusy, setPersonalityBusy] = useState(false);
   const lookup = useMemo(() => {
     const ids = new Set(doc?.analysis?.items.flatMap(v => v.evidenceIds));
     for (const section of doc?.analysis?.deep?.sections || []) for (const point of section.points) for (const id of point.evidenceIds) ids.add(id);
     for (const item of doc?.analysis?.deep?.timeline || []) for (const id of item.evidenceIds) ids.add(id);
+    if (doc?.analysis?.deep) collectEvidenceIds(doc.analysis.deep, ids);
     const result = new Map<string, Message>();
     if (ids.size) for (const m of rows) if (ids.has(m.id)) result.set(m.id, m);
     return result;
@@ -262,6 +280,16 @@ export function PortraitPanel({ people }: { people: People }) {
     setPendingDeepFacet(facet);
     setDialog('deep');
   }
+  async function generatePersonality() {
+    if (personalityBusy || active.id === undefined) return;
+    setPersonalityBusy(true);
+    try {
+      const updated = await window.shiyu.generatePersonPersonality({ chatId, memberId: active.id });
+      if (updatePortraits) updatePortraits(updated); else await refresh();
+      toast(`${which}的立体人格分析已生成。`, 'success');
+    } catch (error) { toast((error as Error).message, 'error'); }
+    finally { setPersonalityBusy(false); }
+  }
   const stats = [
     [number(info.total), '发言总数'],
     [number(info.activeDays), '活跃天数'],
@@ -284,6 +312,11 @@ export function PortraitPanel({ people }: { people: People }) {
               {busy && dialog === 'deep' ? <span className="spinner" /> : <BookOpen size={14}/>} {busy && dialog === 'deep' ? '正在整理完整档案…' : deep ? '更新完整详细档案' : 'AI 完整详细档案'}
             </button>
           ) : null}
+          {deep ? (
+            <button className="btn secondary person-psy-trigger" disabled={busy || personalityBusy} onClick={() => setPersonalityOpen(true)} title="基于完整详细档案生成荣格八维、人本主义核心需要、心理学视角与相处指南；每一点都带原文依据与验证问题">
+              {personalityBusy ? <span className="spinner" /> : <Brain size={14}/>} {personalityBusy ? '正在分析立体人格…' : deep.personality ? '立体人格分析' : 'AI 立体人格分析'}
+            </button>
+          ) : null}
           <button className="btn primary" disabled={busy || !info.textCount} onClick={() => settings.aiReady ? setDialog('generate') : navigate('settings')}>
             <Sparkles size={14}/>{busy ? '处理中…' : !settings.aiReady ? '配置 AI 深入分析' : doc?.analysis ? '重新生成画像' : 'AI 深入分析'}</button>
         </div>
@@ -303,7 +336,7 @@ export function PortraitPanel({ people }: { people: People }) {
           <div>
             <b><BookOpen size={13}/> 完整详细档案</b>
             <p>{short(deep.summary, 170)}</p>
-            <small>{formatFullDateTime(deep.generatedAt)} 生成 · 全历史 {number(deep.textCount)} 条文字发言中取 {number(deep.sampleCount)} 条节选 + {number(deep.digestCount)} 版总结{deep.carriedFrom ? ' · 承接上一版档案' : ''}{deep.sourceCount !== info.total ? ' · 有新消息，可更新' : ''}</small>
+            <small>{formatFullDateTime(deep.generatedAt)} 生成 · 全历史 {number(deep.textCount)} 条文字发言中取 {number(deep.sampleCount)} 条节选 + {number(deep.digestCount)} 版总结{deep.personality ? ' · 含立体人格分析' : ''}{deep.carriedFrom ? ' · 承接上一版档案' : ''}{deep.sourceCount !== info.total ? ' · 有新消息，可更新' : ''}</small>
           </div>
           <button className="text-btn" onClick={() => setDeepView({ facet: null })}>查看总览 <ChevronRight size={13}/></button>
         </div>}
@@ -350,6 +383,7 @@ export function PortraitPanel({ people }: { people: People }) {
           <p>服务地址 · {settings.provider === 'ollama' ? settings.ollamaBaseUrl : settings.baseUrl}</p>
           <p>{settings.maskBeforeSend ? '已开启敏感信息遮盖，仍可能包含私人信息。' : '未开启敏感信息遮盖。'}请确认你有权处理这些内容。</p></div>}
     </Modal>
-    {deep && <PersonDeepModal open={!!deepView} facet={deepView?.facet ?? null} deep={deep} lookup={lookup} which={which} infoTotal={info.total} onFacet={(facet) => setDeepView({ facet })} onClose={() => setDeepView(null)} />}
+    {deep && <PersonDeepModal open={!!deepView} facet={deepView?.facet ?? null} deep={deep} lookup={lookup} which={which} infoTotal={info.total} onFacet={(facet) => setDeepView({ facet })} onClose={() => setDeepView(null)} onOpenPersonality={() => { setDeepView(null); setPersonalityOpen(true); }} />}
+    {deep && <PersonPersonalityModal open={personalityOpen} which={which} deep={deep} lookup={lookup} busy={personalityBusy} onGenerate={generatePersonality} onClose={() => setPersonalityOpen(false)} />}
   </div>;
 }

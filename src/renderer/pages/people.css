@@ -109,3 +109,98 @@
 .person-deep-evidence button:disabled { opacity: .55; cursor: default; }
 .person-deep-actions { display: flex; justify-content: flex-end; }
 @media (max-width: 760px) { .person-deep-index-grid { grid-template-columns: 1fr; } .person-deep-teaser { align-items: flex-start; flex-direction: column; } }
+
+/* 立体人格分析：荣格八维 / 人本主义 / 心理学 */
+.person-psy-trigger { white-space: nowrap; }
+.person-psy-cta { width: 100%; display: flex; align-items: center; gap: 10px; text-align: left; padding: 10px 12px; border: 1px solid var(--accent-line); border-radius: 11px; background: var(--accent-soft); color: var(--accent-strong); font: inherit; cursor: pointer; }
+.person-psy-cta:hover { filter: brightness(.985); }
+.person-psy-cta > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.person-psy-cta b { font-size: 12.5px; }
+.person-psy-cta span { font-size: 10.5px; color: var(--secondary); line-height: 1.55; }
+.person-psy-cta > svg:last-child { color: var(--muted); flex-shrink: 0; }
+.person-psy-document { display: flex; flex-direction: column; gap: 12px; }
+.person-psy-empty { display: flex; flex-direction: column; gap: 13px; }
+.person-psy-empty-head { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 14px 16px; border: 1px solid var(--accent-line); border-radius: 13px; background: var(--accent-soft); }
+.person-psy-empty-head h3 { margin: 0 0 5px; font-size: 16px; color: var(--text-strong); }
+.person-psy-empty-head p { margin: 0; font-size: 12px; line-height: 1.7; color: var(--secondary); }
+.person-psy-empty-head > svg { flex-shrink: 0; color: var(--accent-strong); opacity: .8; }
+.person-psy-intro-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.person-psy-intro-grid article { border: 1px solid var(--line); border-radius: 11px; padding: 11px 12px; background: var(--panel-strong); }
+.person-psy-intro-grid b { font-size: 12px; color: var(--text-strong); }
+.person-psy-intro-grid p { margin: 5px 0 0; font-size: 11.5px; line-height: 1.75; color: var(--secondary); }
+.person-psy-busy { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 9px; border: 1px solid var(--teal-line); background: var(--teal-soft); color: var(--secondary); font-size: 11.5px; line-height: 1.6; }
+.person-psy-empty-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.person-psy-empty-actions > span { font-size: 10.5px; color: var(--muted); line-height: 1.55; }
+.person-psy-confidence { display: inline-flex; align-items: center; border-radius: 999px; padding: 2px 8px; border: 1px solid var(--line); font-weight: 600; }
+.person-psy-confidence.high { color: var(--teal); border-color: var(--teal-line); background: var(--teal-soft); }
+.person-psy-confidence.medium { color: var(--accent-strong); border-color: var(--accent-line); background: var(--accent-soft); }
+.person-psy-confidence.low { color: var(--muted); background: var(--panel-muted); }
+.person-psy-section { display: flex; flex-direction: column; gap: 9px; border: 1px solid var(--line); border-radius: 13px; background: var(--panel-strong); padding: 12px 13px; }
+.person-psy-head { display: flex; align-items: center; gap: 7px; }
+.person-psy-head > svg { color: var(--accent-strong); flex-shrink: 0; }
+.person-psy-head h3 { margin: 0; font-size: 14px; color: var(--text-strong); }
+.person-psy-head > span { margin-left: auto; font-size: 10.5px; color: var(--muted); }
+.person-psy-summary { margin: 0; padding: 9px 11px; border-left: 3px solid var(--accent-line); border-radius: 0 8px 8px 0; background: var(--panel-muted); font-size: 12px; line-height: 1.8; color: var(--secondary); white-space: pre-wrap; }
+.person-need-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.person-need-card { border: 1px solid var(--accent-line); border-radius: 11px; padding: 10px 11px; background: var(--accent-soft); display: flex; flex-direction: column; gap: 5px; }
+.person-need-name { display: flex; align-items: baseline; gap: 6px; }
+.person-need-name > span { font-size: 10px; font-weight: 700; color: var(--accent-strong); font-variant-numeric: tabular-nums; }
+.person-need-name h4 { margin: 0; font-size: 13px; color: var(--text-strong); }
+.person-need-card > p { margin: 0; font-size: 11.5px; line-height: 1.75; color: var(--secondary); }
+.person-psy-labeled { font-size: 11px !important; line-height: 1.7 !important; color: var(--secondary); }
+.person-psy-labeled b { color: var(--text-strong); font-weight: 600; }
+.person-psy-support { padding: 5px 7px; border-radius: 7px; background: var(--panel-strong); }
+.person-psy-two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.person-psy-two-col > article { border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; background: var(--panel-muted); }
+.person-psy-two-col > article h4 { margin: 0 0 4px; font-size: 11.5px; color: var(--text-strong); }
+.person-psy-two-col > article p { margin: 0; font-size: 11px; line-height: 1.7; color: var(--secondary); }
+.person-psy-stance { border: 1px solid var(--teal-line); border-radius: 10px; background: var(--teal-soft); padding: 9px 10px; }
+.person-psy-stance h4 { margin: 0 0 4px; font-size: 11.5px; color: var(--text-strong); }
+.person-psy-stance ul, .person-psy-guide ul, .person-psy-limits ul { margin: 0; padding-left: 17px; }
+.person-psy-stance li, .person-psy-guide li, .person-psy-limits li { margin: 3px 0; font-size: 11.5px; line-height: 1.7; color: var(--secondary); }
+.person-jung-hints { border: 1px solid var(--line); border-radius: 10px; background: var(--panel-muted); padding: 8px 10px; }
+.person-jung-hints > b { font-size: 11.5px; color: var(--text-strong); }
+.person-jung-hints small { font-weight: 450; color: var(--muted); font-size: 10px; margin-left: 4px; }
+.person-jung-hints p { margin: 4px 0 0; font-size: 11px; line-height: 1.65; color: var(--secondary); }
+.person-jung-hints strong { color: var(--accent-strong); }
+.person-jung-note, .person-psy-small { margin: 0; font-size: 10.5px; line-height: 1.65; color: var(--muted); }
+.person-jung-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.person-jung-card { border: 1px solid var(--line); border-radius: 10px; background: var(--panel-muted); padding: 0; overflow: hidden; }
+.person-jung-card[open] { border-color: var(--accent-line); background: var(--panel-strong); }
+.person-jung-card summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; cursor: pointer; }
+.person-jung-card summary::-webkit-details-marker { display: none; }
+.person-jung-card summary > span:first-child { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-strong); font-weight: 600; }
+.person-jung-card summary b { font-family: var(--font-num); color: var(--accent-strong); font-size: 12px; }
+.person-jung-card > p { margin: 0 10px 6px; font-size: 11.5px; line-height: 1.75; color: var(--secondary); }
+.person-jung-card > .person-jung-focus { font-size: 10px; color: var(--muted); }
+.person-jung-card > .person-deep-evidence { margin: 0 10px 8px; }
+.person-jung-strength { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.person-jung-strength i { width: 6px; height: 6px; border-radius: 50%; background: var(--line); display: inline-block; }
+.person-jung-strength i.on { background: var(--accent-strong); }
+.person-jung-strength small { font-size: 9.5px; color: var(--muted); margin-left: 4px; white-space: nowrap; }
+.person-jung-dynamics { margin-top: 3px; }
+.person-jung-dynamics > h4 { margin: 0 0 6px; font-size: 12px; color: var(--text-strong); }
+.person-dyn-card h5 { margin: 0 0 4px; font-size: 11.5px; color: var(--accent-strong); line-height: 1.5; }
+.person-dyn-card .person-psy-labeled { margin-top: 5px !important; }
+.person-psy-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.person-psy-dim { border: 1px solid var(--line); border-radius: 10px; background: var(--panel-muted); padding: 9px 10px; display: flex; flex-direction: column; gap: 5px; }
+.person-psy-dim h4 { margin: 0; font-size: 12px; color: var(--text-strong); }
+.person-psy-dim > p { margin: 0; font-size: 11.5px; line-height: 1.75; color: var(--secondary); }
+.person-psy-lists { margin-top: 2px; }
+.person-psy-trait { padding: 6px 0; border-top: 1px solid var(--line); }
+.person-psy-trait:first-of-type { border-top: 0; padding-top: 0; }
+.person-psy-trait > b { font-size: 11.5px; color: var(--text-strong); }
+.person-psy-trait > p { margin: 2px 0 4px; font-size: 11px; line-height: 1.7; color: var(--secondary); }
+.person-psy-guide-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.person-psy-guide-grid article { border: 1px solid var(--line); border-radius: 10px; background: var(--panel-muted); padding: 9px 10px; }
+.person-psy-guide-grid h4 { margin: 0 0 4px; font-size: 11.5px; color: var(--text-strong); }
+.person-psy-guide-grid li { display: flex; align-items: flex-start; gap: 3px; }
+.person-psy-guide-grid li svg { flex-shrink: 0; margin-top: 3px; color: var(--muted); }
+.person-psy-limits { border: 1px dashed var(--line); border-radius: 10px; padding: 9px 11px; background: var(--panel-muted); }
+.person-psy-limits h4 { margin: 0 0 4px; font-size: 11.5px; color: var(--text-strong); }
+.person-psy-regen { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.person-psy-regen > span { font-size: 10.5px; color: var(--muted); line-height: 1.55; margin-left: auto; }
+@media (max-width: 760px) {
+  .person-psy-intro-grid, .person-need-grid, .person-psy-two-col, .person-jung-grid, .person-psy-grid, .person-psy-guide-grid { grid-template-columns: 1fr; }
+  .person-psy-empty-head > svg { display: none; }
+}

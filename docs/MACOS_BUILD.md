@@ -1,4 +1,4 @@
-> 本文是 1.0.0 时代的历史构建记录，部分限制已经过时。1.3.1 支持 Windows 与 macOS 本机微信读取/自动同步（macOS 首次需一次性密钥初始化），请以 [SHIYU-1.3.md](SHIYU-1.3.md) 和 [README-1.3.md](README-1.3.md) 为准。
+> 本文是 1.0.0 时代的历史构建记录，部分限制已经过时。1.3.2 支持 Windows 与 macOS 本机微信读取/自动同步（macOS 首次需一次性密钥初始化），请以 [SHIYU-1.3.md](SHIYU-1.3.md) 和 [README-1.3.md](README-1.3.md) 为准。
 
 # 拾语 macOS 版构建与安装说明
 

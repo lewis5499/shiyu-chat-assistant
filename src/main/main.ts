@@ -83,6 +83,7 @@ import {
 import { formatFullDateTime } from '../shared/periods';
 import { changePortrait } from './personPortrait';
 import { generateDeepPersonPortraitInWorkspace } from './personDeepProfile';
+import { generatePersonPersonalityInWorkspace } from './personPersonality';
 import type { PortraitAction } from '../shared/people';
 import { generateDeepSeekSelfPortraitInWorkspace } from './selfPortraitAI';
 
@@ -542,6 +543,15 @@ function registerIpc(): void {
     const config = aiConfig();
     if (!config) throw new Error('生成完整详细档案需要先配置 DeepSeek API Key，或切换到本机 Ollama。');
     const chatPortraits = await generateDeepPersonPortraitInWorkspace(ws, req, config, { now: Date.now() });
+    store.replaceWorkspace({ ...ws, chatPortraits });
+    return chatPortraits;
+  });
+
+  registerWorkspaceHandler('chat:portrait-personality', async (req: { chatId: string; memberId: string | null }) => {
+    const ws = store.getWorkspace();
+    const config = aiConfig();
+    if (!config) throw new Error('生成立体人格分析需要先配置 DeepSeek API Key，或切换到本机 Ollama。');
+    const chatPortraits = await generatePersonPersonalityInWorkspace(ws, req, config, { now: Date.now() });
     store.replaceWorkspace({ ...ws, chatPortraits });
     return chatPortraits;
   });
