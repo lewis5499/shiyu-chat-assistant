@@ -21,7 +21,7 @@ function pointKey(point: PersonDeepPoint): string {
   return point.title.replace(/\s+/g, '') + '|' + point.detail.replace(/\s+/g, '').slice(0, 90);
 }
 
-function validPoints(value: unknown, valid: Set<string>, max = 12): PersonDeepPoint[] {
+function validPoints(value: unknown, valid: Set<string>, max = 14): PersonDeepPoint[] {
   if (!Array.isArray(value)) return [];
   const out: PersonDeepPoint[] = [];
   const seen = new Set<string>();
@@ -67,17 +67,17 @@ export async function generateDeepPersonPortraitInWorkspace(
   if (!oldDoc?.analysis?.items?.length) throw new Error('请先点击「AI 深入分析」生成基础画像，再生成完整详细档案。');
   const oldDeep = oldDoc.analysis.deep;
   const isOllama = config.provider === 'ollama';
-  const sampleLimit = isOllama ? 90 : 260;
+  const sampleLimit = isOllama ? 120 : 360;
   const sample = samplePerson(rows, sampleLimit);
   const valid = new Set(rows.map((m) => m.id));
   const rowsById = new Map(rows.map((m) => [m.id, m]));
   const context = ws.contexts[req.chatId];
   const allDigests = ws.digests.filter((d) => d.chatId === req.chatId).sort((a, b) => a.createdAt - b.createdAt);
-  const usedDigests = allDigests.slice(isOllama ? -12 : -36);
+  const usedDigests = allDigests.slice(isOllama ? -16 : -48);
   const targetFacts = (context?.facts || [])
     .filter((f) => f.sourceMessageId && rowsById.has(f.sourceMessageId))
-    .slice(isOllama ? -18 : -48)
-    .map((f) => ({ id: f.sourceMessageId!, kind: f.kind, text: f.text.slice(0, isOllama ? 100 : 140), date: formatFullDateTime(rowsById.get(f.sourceMessageId!)!.timestamp).slice(0, 10) }));
+    .slice(isOllama ? -24 : -60)
+    .map((f) => ({ id: f.sourceMessageId!, kind: f.kind, text: f.text.slice(0, isOllama ? 110 : 160), date: formatFullDateTime(rowsById.get(f.sourceMessageId!)!.timestamp).slice(0, 10) }));
   const role = req.memberId === null ? '【本人（你）】' : '【对方】';
   const priorCompact = oldDeep ? {
     summary: oldDeep.summary.slice(0, 700),
@@ -106,7 +106,7 @@ export async function generateDeepPersonPortraitInWorkspace(
     })),
     targetFacts,
     previousDeep: priorCompact,
-    rawSample: sample.map((m) => ({ id: m.id, date: formatFullDateTime(m.timestamp).slice(0, 16), text: m.text.trim().slice(0, isOllama ? 150 : 190) })),
+    rawSample: sample.map((m) => ({ id: m.id, date: formatFullDateTime(m.timestamp).slice(0, 16), text: m.text.trim().slice(0, isOllama ? 180 : 260) })),
   };
 
   const system = `${SPEAKER_ATTRIBUTION_RULES}
@@ -116,7 +116,7 @@ ${DEEP_ANALYSIS_RULES}
 要求：
 1. 只写 ${role} 这个人的信息；原文节选全部来自此人本人。allDigests 可能同时含双方，只能用来理解事件和变化，不能把别人的发言/情绪/计划算到目标头上。
 2. previousDeep 是上一版详细档案。若其中仍有依据的信息在本次应继续保留（即使不在本次节选），必须承接；如被新证据更新/否定，把新旧时间都写清，不要静默删除。程序也会把未重复的旧要点标为“历史延续”。
-3. 目标不是只挑最重要几条。每个维度都要尽力穷尽有证据的细节：具体事件、时间、人物、数字、偏好、忌口、边界、习惯、目标、承诺、条件、例外、变化、未解决矛盾。信息多时可写 5–10 条 points；证据不足时写 1–3 条并说明“记录中未提及的部分”。不能为了简洁删掉独特事实。
+3. 目标不是只挑最重要几条。每个维度都要尽力穷尽有证据的细节：具体事件、时间、人物、数字、偏好、忌口、边界、习惯、目标、承诺、条件、例外、变化、未解决矛盾。信息多时可写 6–12 条 points；证据不足时写 1–3 条并说明“记录中未提及的部分”。不能为了简洁删掉独特事实。
 4. 每个 point 包含 title（具体、40字内）、detail（80–260字，写明具体事实、时间/条件、原因/影响/例外或变化）、evidenceIds（只能使用 rawSample 或 targetFacts 出现过的真实消息 ID；1–5 个）。每个 section 的 overview 80–180 字，先概括该维度整体画像，再指出资料缺口。sections 必须包含全部 10 个 facet。
 5. timeline 4–10 条，按时间写清“period（如 2026-03 或 2025-11）—变化（40–120字）”，evidenceIds 用真实消息 ID。突出变化而非重复结论。
 6. summary 200–360 字：总览这个人的底色、主要模式、跨时间变化和仍需核实的地方。不得把猜测写成事实，不做心理诊断，不用“回避型/自恋”等标签。引用他人的评价要写明来源。
@@ -128,7 +128,7 @@ ${DEEP_ANALYSIS_RULES}
 
   let raw: any;
   try {
-    raw = await chatJSON<Record<string, unknown>>(config, system, JSON.stringify(payload), { temperature: 0.2, maxTokens: 8192 });
+    raw = await chatJSON<Record<string, unknown>>(config, system, JSON.stringify(payload), { temperature: 0.2, maxTokens: isOllama ? 8192 : 12288 });
   } catch (error) {
     throw new Error('生成详细画像失败，已保留原有短画像和旧详细档案：' + (error as Error).message);
   }
@@ -149,10 +149,10 @@ ${DEEP_ANALYSIS_RULES}
     const rawSection = rawByFacet.get(facet);
     const oldSection = oldByFacet.get(facet);
     const prevPoints = (oldSection?.points || []).filter((p) => p.evidenceIds.length && p.evidenceIds.every((id) => valid.has(id)));
-    let points = rawSection ? validPoints(rawSection.points, valid, 12).map((p) => ({ ...p, facet })) : [];
+    let points = rawSection ? validPoints(rawSection.points, valid, 14).map((p) => ({ ...p, facet })) : [];
     const newKeys = new Set(points.map(pointKey));
     for (const oldPoint of prevPoints) {
-      if (points.length >= 20) break;
+      if (points.length >= 24) break;
       if (newKeys.has(pointKey(oldPoint))) continue;
       // Chat messages often contain several facts, and two different points can
       // legitimately cite the same message. Only treat an old point as covered

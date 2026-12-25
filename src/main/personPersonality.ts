@@ -102,19 +102,19 @@ export async function generatePersonPersonalityInWorkspace(
   const isOllama = config.provider === 'ollama';
   const valid = new Set(rows.map((m) => m.id));
   const rowsById = new Map(rows.map((m) => [m.id, m]));
-  const sample = samplePerson(rows, isOllama ? 65 : 180);
+  const sample = samplePerson(rows, isOllama ? 90 : 260);
   const context = ws.contexts[req.chatId];
   const targetFacts = (context?.facts || [])
     .filter((f) => f.sourceMessageId && rowsById.has(f.sourceMessageId))
-    .slice(isOllama ? -12 : -30)
-    .map((f) => ({ id: f.sourceMessageId!, text: f.text.slice(0, isOllama ? 80 : 120), date: formatFullDateTime(rowsById.get(f.sourceMessageId!)!.timestamp).slice(0, 10) }));
+    .slice(isOllama ? -16 : -40)
+    .map((f) => ({ id: f.sourceMessageId!, text: f.text.slice(0, isOllama ? 90 : 140), date: formatFullDateTime(rowsById.get(f.sourceMessageId!)!.timestamp).slice(0, 10) }));
   const role = req.memberId === null ? '【本人（你）】' : '【对方】';
   const deepSections = deep.sections.map((section) => ({
     facet: section.facet,
     label: facets[section.facet],
     overview: section.overview.slice(0, isOllama ? 180 : 260),
-    points: section.points.slice(0, isOllama ? 5 : 8).map((point) => ({
-      title: point.title, detail: point.detail.slice(0, isOllama ? 120 : 220), evidenceIds: point.evidenceIds.slice(0, 4),
+    points: section.points.slice(0, isOllama ? 6 : 10).map((point) => ({
+      title: point.title, detail: point.detail.slice(0, isOllama ? 150 : 260), evidenceIds: point.evidenceIds.slice(0, 4),
     })),
   }));
   const previous = prior ? {
@@ -139,7 +139,7 @@ export async function generatePersonPersonalityInWorkspace(
     shortFindings: (oldDoc.analysis?.items || []).slice(0, 20).map((item) => ({ label: facets[item.facet], title: item.title, detail: item.detail.slice(0, isOllama ? 110 : 190), evidenceIds: item.evidenceIds.slice(0, 3) })),
     targetFacts,
     previousPersonality: previous,
-    rawSample: sample.map((m) => ({ id: m.id, date: formatFullDateTime(m.timestamp).slice(0, 16), text: m.text.trim().slice(0, isOllama ? 140 : 180) })),
+    rawSample: sample.map((m) => ({ id: m.id, date: formatFullDateTime(m.timestamp).slice(0, 16), text: m.text.trim().slice(0, isOllama ? 180 : 240) })),
   };
 
   const system = `${SPEAKER_ATTRIBUTION_RULES}

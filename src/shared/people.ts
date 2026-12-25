@@ -391,13 +391,13 @@ export function validPortraits(input: unknown, messages: Message[]) {
     if (a === undefined) continue;
     if (!a || !Number.isFinite(a.generatedAt) || !['deepseek', 'ollama'].includes(a.provider)
         || typeof a.model !== 'string' || !Number.isSafeInteger(a.sourceCount) || !Number.isSafeInteger(a.sampleCount)
-        || a.sampleCount < 1 || a.sampleCount > 150 || a.sourceCount < a.sampleCount
-        || !Array.isArray(a.items) || !a.items.length || a.items.length > 40) return false;
+        || a.sampleCount < 1 || a.sampleCount > 320 || a.sourceCount < a.sampleCount
+        || !Array.isArray(a.items) || !a.items.length || a.items.length > 60) return false;
     if (a.deep !== undefined && !validDeepProfile(a.deep, doc)) return false;
     for (const row of a.items) {
       if (!row || typeof row.facet !== 'string' || !Object.hasOwn(facets, row.facet)
           || typeof row.title !== 'string' || !row.title || row.title.length > 64
-          || typeof row.detail !== 'string' || !row.detail || row.detail.length > 520
+          || typeof row.detail !== 'string' || !row.detail || row.detail.length > 600
           || !Array.isArray(row.evidenceIds) || !row.evidenceIds.length || row.evidenceIds.length > 6) return false;
       for (const id of row.evidenceIds) {
         if (typeof id !== 'string' || (evidence.has(id) && !samePerson(evidence.get(id)!, doc))) return false;

@@ -321,6 +321,23 @@ async function main() {
   await page.locator('.modal-footer').getByRole('button', { name: '关闭', exact: true }).click();
   console.log('OK Jung eight functions, humanistic needs, psychology and interaction guide rendered with evidence');
 
+  // Regression: regenerating the quick short portrait must not erase the full detail or personality analysis.
+  await page.getByRole('button', { name: '重新生成快速画像', exact: true }).click();
+  await page.getByRole('dialog', { name: '快速短画像 · AI 深入分析' }).waitFor();
+  await page.getByRole('button', { name: '生成快速画像', exact: true }).click();
+  await page.getByRole('dialog', { name: '快速短画像 · AI 深入分析' }).waitFor({ state: 'hidden' });
+  await page.locator('.person-psy-trigger').waitFor();
+  assert.ok((await page.locator('.person-deep-teaser').innerText()).includes('含立体人格分析'));
+  const afterQuick = await ws();
+  const quickChat = afterQuick.chats.find((chat) => chat.name === '周然');
+  const quickDoc = afterQuick.chatPortraits.find((portrait) => portrait.chatId === quickChat.id && portrait.memberId !== null);
+  assert.ok(quickDoc.analysis.deep?.sections?.length === 10, 'quick regeneration kept the 10-dimension deep profile');
+  assert.equal(quickDoc.analysis.deep?.personality?.jung?.functions?.length, 8, 'quick regeneration kept the personality analysis');
+  await page.locator('.person-deep-teaser .text-btn').click();
+  await page.locator('.person-psy-cta').waitFor();
+  await page.locator('.modal-footer').getByRole('button', { name: '关闭', exact: true }).click();
+  console.log('OK quick portrait regeneration keeps deep detail and personality analysis');
+
   assert.deepEqual(errors, [], 'renderer errors: ' + errors.join(' | '));
   console.log('ALL BATCH SUMMARY QA CHECKS PASSED', path.relative(root, dir));
 }

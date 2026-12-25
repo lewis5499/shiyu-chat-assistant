@@ -69,7 +69,7 @@ describe('full-history person detail profile', () => {
     expect(deep.sections.find((s) => s.facet === 'background')!.points[1].carried).toBe(true);
     expect(deep.carriedFrom).toBe(oldDeep.generatedAt);
     expect(doc.analysis?.items[0].title).toBe('看星星');
-    expect(deep.sampleCount).toBe(260);
+    expect(deep.sampleCount).toBe(360);
     const user = requestBody.messages[1].content;
     const parsed = JSON.parse(user);
     expect(parsed.rawSample[0].id).toBe('m0');

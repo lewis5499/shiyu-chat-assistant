@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { generatePersonPersonalityInWorkspace } from '../src/main/personPersonality';
+import { changePortrait } from '../src/main/personPortrait';
 import { generateDeepPersonPortraitInWorkspace } from '../src/main/personDeepProfile';
 import {
   facetKeys, jungFunctionKeys, psychDimensionKeys, validPortraits, type PersonDeepProfile, type PersonPortrait,
@@ -99,6 +100,21 @@ describe('whole-person personality analysis', () => {
     expect(userPayload.deepSummary).toContain('温和');
     expect(userPayload.rawSample[0].id).toBe('pm0');
     expect(userPayload.rawSample.at(-1).id).toBe('pm69');
+  });
+
+  it('keeps deep detail and personality when the quick portrait is regenerated', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(personalityResponse()) } }] }), { status: 200 })));
+    const withPersonality = await generatePersonPersonalityInWorkspace(ws(), { chatId, memberId }, config, { now: NOW });
+    const before = withPersonality.find((p) => p.chatId === chatId && p.memberId === memberId)!.analysis!.deep!;
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({
+      items: [{ facet: 'likes', title: '快速画像新发现', detail: '快速画像这一次写出了新的细节，它来自当前抽样中的原话。', refs: ['M1'] }],
+    }) } }] }), { status: 200 })));
+    const updated = await changePortrait({ ...ws(), chatPortraits: withPersonality }, { chatId, memberId, action: 'generate' }, config);
+    const doc = updated.find((p) => p.chatId === chatId && p.memberId === memberId)!;
+    expect(doc.analysis!.items[0].title).toBe('快速画像新发现');
+    expect(doc.analysis!.deep).toEqual(before);
+    expect(doc.analysis!.deep!.personality?.jung.functions).toHaveLength(8);
+    expect(validPortraits(updated, rows)).toBe(true);
   });
 
   it('preserves previous personality snapshot and evidence choices when factual detail is regenerated', async () => {

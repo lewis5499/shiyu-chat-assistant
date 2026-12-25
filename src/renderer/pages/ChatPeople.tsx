@@ -248,7 +248,11 @@ export function PortraitPanel({ people }: { people: People }) {
   }, [rows,doc]);
   const deep = doc?.analysis?.deep;
   const deepDigestCount = workspace.digests.filter((d) => d.chatId === chatId).length;
-  const deepSampleLimit = settings.provider === 'ollama' ? 90 : 260;
+  const deepDigestLimit = settings.provider === 'ollama' ? 16 : 48;
+  const deepSampleLimit = settings.provider === 'ollama' ? 120 : 360;
+  const quickSampleLimit = settings.provider === 'ollama' ? 120 : 320;
+  const quickTextLimit = settings.provider === 'ollama' ? 180 : 260;
+  const quickMaxItems = settings.provider === 'ollama' ? 48 : 60;
   const filled = facetKeys.filter(k => info.hits[k].length || doc?.analysis?.items.some(item => item.facet === k));
   const missing = facetKeys.filter(k => !filled.includes(k));
   const which = active === me ? '你' : name;
@@ -307,18 +311,26 @@ export function PortraitPanel({ people }: { people: People }) {
         {people.memberSelect}
         <div className="person-tools">
           <button className="btn secondary" disabled={busy || !info.total} onClick={() => { setNote(doc?.note || ''); setDialog('note'); }}><PencilLine size={14}/>个人备注</button>
+          {doc?.analysis?.items?.length ? (!deep ? (
+            <button className="btn primary person-deep-trigger" disabled={busy} onClick={() => openDeep(null)} title="基于全部历史总结、长期事实与全时段原文节选，生成更详细的独立档案；旧详细要点会承接保留">
+              {busy && dialog === 'deep' ? <span className="spinner" /> : <BookOpen size={14}/>} {busy && dialog === 'deep' ? '正在整理完整档案…' : 'AI 完整详细档案（详细版）'}
+            </button>
+          ) : <>
+            <button className="btn secondary person-deep-trigger" disabled={busy} onClick={() => openDeep(null)} title="基于全部历史总结、长期事实与全时段原文节选，更新独立详细档案；旧详细要点会承接保留">
+              {busy && dialog === 'deep' ? <span className="spinner" /> : <BookOpen size={14}/>} {busy && dialog === 'deep' ? '正在整理完整档案…' : '更新完整详细档案'}
+            </button>
+            <button className="btn primary person-psy-trigger" disabled={busy || personalityBusy} onClick={() => setPersonalityOpen(true)} title="基于完整详细档案生成荣格八维、人本主义核心需要、心理学视角与相处指南；每一点都带原文依据与验证问题">
+              {personalityBusy ? <span className="spinner" /> : <Brain size={14}/>} {personalityBusy ? '正在分析立体人格…' : deep.personality ? '查看立体人格分析' : 'AI 立体人格分析'}
+            </button>
+          </>) : null}
           {doc?.analysis?.items?.length ? (
-            <button className="btn secondary person-deep-trigger" disabled={busy} onClick={() => openDeep(null)} title="基于全部历史总结、长期事实与全时段原文节选，生成更详细的独立档案；旧详细要点会承接保留">
-              {busy && dialog === 'deep' ? <span className="spinner" /> : <BookOpen size={14}/>} {busy && dialog === 'deep' ? '正在整理完整档案…' : deep ? '更新完整详细档案' : 'AI 完整详细档案'}
+            <button className="btn secondary" disabled={busy || !info.textCount} title="快速短画像：只抽样一部分原文、最多 60 条发现。更全面请用完整详细档案或立体人格分析。" onClick={() => settings.aiReady ? setDialog('generate') : navigate('settings')}>
+              <Sparkles size={14}/>{busy && dialog === 'generate' ? '正在快速生成…' : '重新生成快速画像'}
             </button>
-          ) : null}
-          {deep ? (
-            <button className="btn secondary person-psy-trigger" disabled={busy || personalityBusy} onClick={() => setPersonalityOpen(true)} title="基于完整详细档案生成荣格八维、人本主义核心需要、心理学视角与相处指南；每一点都带原文依据与验证问题">
-              {personalityBusy ? <span className="spinner" /> : <Brain size={14}/>} {personalityBusy ? '正在分析立体人格…' : deep.personality ? '立体人格分析' : 'AI 立体人格分析'}
-            </button>
-          ) : null}
-          <button className="btn primary" disabled={busy || !info.textCount} onClick={() => settings.aiReady ? setDialog('generate') : navigate('settings')}>
-            <Sparkles size={14}/>{busy ? '处理中…' : !settings.aiReady ? '配置 AI 深入分析' : doc?.analysis ? '重新生成画像' : 'AI 深入分析'}</button>
+          ) : (
+            <button className="btn primary" disabled={busy || !info.textCount} onClick={() => settings.aiReady ? setDialog('generate') : navigate('settings')}>
+              <Sparkles size={14}/>{busy ? '处理中…' : !settings.aiReady ? '配置 AI 深入分析' : 'AI 深入分析（快速画像）'}</button>
+          )}
         </div>
       </div>
       {info.total ? <>
@@ -328,7 +340,7 @@ export function PortraitPanel({ people }: { people: People }) {
         <div className="person-stats">{stats.map(([value,label]) => <div key={label}><b>{value}</b><span>{label}</span></div>)}</div>
         {doc?.note && <div className="person-note"><b>我的备注</b>{doc.note}</div>}
         {doc?.analysis && <div className="person-model">
-          {doc.analysis.model || doc.analysis.provider} · {formatFullDateTime(doc.analysis.generatedAt)} · 分析了 {doc.analysis.sampleCount} 条节选
+          快速短画像 · {doc.analysis.model || doc.analysis.provider} · {formatFullDateTime(doc.analysis.generatedAt)} · 分析了 {doc.analysis.sampleCount} 条节选
           {doc.analysis.sourceCount !== info.total && <b>已有新消息，建议重新生成</b>}
           <button className="text-btn" disabled={busy} onClick={() => setDialog('clear')}>移除 AI 归纳</button>
         </div>}
@@ -366,20 +378,23 @@ export function PortraitPanel({ people }: { people: People }) {
       })}</div>
       {!!missing.length && <p className="person-muted">暂缺明确线索 · {missing.map(k => facets[k]).join('、')}</p>}
     </>}
-    <Modal open={!!dialog} title={dialog === 'note' ? '个人备注' : dialog === 'clear' ? '移除 AI 归纳' : dialog === 'deep' ? 'AI 完整详细档案' : 'AI 深入分析'}
-      subtitle={dialog === 'deep' ? `全历史详细档案 · ${which}` : `当前对象 · ${which}`} width={560} onClose={() => { if (!busy) setDialog(null); }}
-      footer={<div className="modal-footer-actions"><button className="btn secondary" disabled={busy} onClick={() => setDialog(null)}>取消</button>
-        <button className="btn primary" disabled={busy} onClick={save}>{busy ? '处理中…' : dialog === 'note' ? '保存备注' : dialog === 'clear' ? '确认移除' : dialog === 'deep' ? '开始生成完整档案' : '开始分析'}</button></div>}>
+    <Modal open={!!dialog} title={dialog === 'note' ? '个人备注' : dialog === 'clear' ? '移除 AI 归纳' : dialog === 'deep' ? 'AI 完整详细档案' : '快速短画像 · AI 深入分析'}
+      subtitle={dialog === 'deep' ? `全历史详细档案 · ${which}` : dialog === 'generate' ? `快速画像（不是完整档案） · ${which}` : `当前对象 · ${which}`} width={580} onClose={() => { if (!busy) setDialog(null); }}
+      footer={<div className="modal-footer-actions">
+        {dialog === 'generate' && doc?.analysis?.items?.length ? <button className="btn secondary" disabled={busy} onClick={() => { setDialog(null); if (deep) setPersonalityOpen(true); else openDeep(null); }}>改用{deep ? '立体人格分析' : '完整详细档案'}</button> : null}
+        <button className="btn secondary" disabled={busy} onClick={() => setDialog(null)}>取消</button>
+        <button className="btn primary" disabled={busy} onClick={save}>{busy ? '处理中…' : dialog === 'note' ? '保存备注' : dialog === 'clear' ? '确认移除' : dialog === 'deep' ? '开始生成完整档案' : '生成快速画像'}</button></div>}>
       {dialog === 'note' ? <div className="person-edit">
         <p>写下更正、补充或提醒。仅保存在当前聊天的这个人名下，重新生成时保留，分析时不会发送。</p>
         <textarea aria-label="画像备注" maxLength={2000} value={note} onChange={e => setNote(e.target.value)} rows={6} placeholder="例如，已取消的安排、需要核实的偏好…"/>
       </div> : dialog === 'clear' ? <p>只移除当前人物的 AI 分析，保留原始消息、本机统计和备注。</p> : dialog === 'deep' ? <div className="person-edit">
-        <p>将为「{which}」生成一份跨越全部历史的完整详细档案。会使用：该成员全部 {number(info.total)} 条发言中按全时段分层抽取的最多 {deepSampleLimit} 条原文节选、这个聊天的 {deepDigestCount} 版已有总结、有原文依据的长期事实，以及上一版详细档案。</p>
+        <p>将为「{which}」生成一份跨越全部历史的完整详细档案。会使用：该成员全部 {number(info.total)} 条发言中按全时段分层抽取的最多 {deepSampleLimit} 条原文节选、这个聊天共 {deepDigestCount} 版总结中最近的 {deepDigestLimit} 版、有原文依据的长期事实，以及上一版详细档案。</p>
         <p>重点补充背景、学习/工作、兴趣、边界、作息、目标、承诺、价值观、沟通表达和变化，尽量不漏细节。上一版中未被新证据否定的要点会自动标为「历史延续」保留，不会因为近期消息变多而悄悄消失。</p>
         <p>只发送这个聊天中 {which} 的发言；聊天总结仅用于理解背景，不会把别人的话当成 {which} 的自述。会调用 {engine}，输出较长，可能消耗更多 token；失败不会覆盖已有画像。</p>
         <p>短画像保留作快速概览；完整详细档案单独保存，生成后可在各维度卡片上点开查看。</p>
       </div> :
-        <div className="person-edit"><p>仅将此人在本次聊天中的最多 150 条文字节选及日期发送至设置中的 {engine} 服务。每条最多 190 字，按维度、时间跨度及近况选取。不会发送其他成员的消息或图片附件。</p>
+        <div className="person-edit"><p><b>这是快速短画像，不是完整档案。</b>仅将此人在本次聊天中的最多 {quickSampleLimit} 条文字节选及日期发送至设置中的 {engine} 服务。每条最多 {quickTextLimit} 字，按维度、时间跨度及近况选取；这次最多整理 {quickMaxItems} 条发现。不会发送其他成员的消息或图片附件。</p>
+          <p>快速画像适合看完近况后随手更新，不代表全部历史。要更详细、更完整：关闭本窗口后点顶部 <b>「AI 完整详细档案」</b>（十维档案 + 全历史时间线）或 <b>「AI 立体人格分析」</b>（荣格八维 / 人本主义 / 心理学）；也可以点下面「改用…」按钮。它们不会覆盖短画像。</p>
           <p>服务地址 · {settings.provider === 'ollama' ? settings.ollamaBaseUrl : settings.baseUrl}</p>
           <p>{settings.maskBeforeSend ? '已开启敏感信息遮盖，仍可能包含私人信息。' : '未开启敏感信息遮盖。'}请确认你有权处理这些内容。</p></div>}
     </Modal>
