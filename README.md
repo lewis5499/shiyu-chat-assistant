@@ -356,7 +356,7 @@ npm.cmd run dist              # 生成 Windows 安装版、便携版、目录版
 
 `npm test` 共 15 个文件、89 项，覆盖本地统计和搜索、加密微信数据库、说话人归属、批量任务、旧内容保留、过期任务、立体人格分析、两种 AI 服务（用本地模拟）、备份恢复和界面回归。不会调用真实模型。
 
-macOS 在 GitHub Actions 的 `macos-15-intel` 机器上构建（[运行 51712127633](https://github.com/lewis5499/shiyu-chat-assistant/actions/runs/51712127633)），执行同样的测试，并额外检查：
+macOS 在 GitHub Actions 的 `macos-15-intel` 机器上构建（[运行 51718608361](https://github.com/lewis5499/shiyu-chat-assistant/actions/runs/51718608361)），执行同样的测试，并额外检查：
 - Intel + Apple 芯片通用包、程序版本 1.3.3；
 - 窗口、macOS 本机微信模拟测试、批量总结；
 - DMG 磁盘镜像、SHA-256、包内微信读取工具。
