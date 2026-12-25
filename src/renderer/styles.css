@@ -180,6 +180,9 @@ textarea { resize: vertical; line-height: 1.65; }
   height: calc(100dvh - 20px); width: calc(100% - 20px); margin: 10px;
   border-radius: 22px;
   border-color: color-mix(in srgb, var(--line-strong) 58%, transparent);
+  /* The transparent margin around the rounded shell must stay clear. A CSS shadow
+     there renders as a grey frame on Windows; the native window shadow is also off. */
+  box-shadow: none;
 }
 :root[data-window-maximized="true"] body { background: var(--bg); }
 :root[data-window-maximized="true"] .app-frame {

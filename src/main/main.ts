@@ -1407,7 +1407,10 @@ function createWindow(): void {
     minimizable: true,
     maximizable: true,
     backgroundColor: roundedShell ? '#00000000' : '#eef2f7',
-    hasShadow: true,
+    // On Windows the transparent frameless window shows its own shadow outside the
+    // rounded CSS shell as a grey rectangular halo; the user wants a transparent
+    // rim instead. macOS keeps the native window shadow.
+    hasShadow: !roundedShell,
     roundedCorners: true,
     title: '拾语 · 聊天工作台',
     icon: app.isPackaged ? resourcePath('icon.png') : getAppPath('build', 'icon.png'),

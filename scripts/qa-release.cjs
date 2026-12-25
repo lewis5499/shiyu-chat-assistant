@@ -70,9 +70,9 @@ async function windowChecks() {
     const shell = await page.evaluate(() => {
       const el = document.querySelector('.app-frame');
       const style = getComputedStyle(el);
-      return { radius: style.borderRadius, marginLeft: style.marginLeft, marginTop: style.marginTop };
+      return { radius: style.borderRadius, marginLeft: style.marginLeft, marginTop: style.marginTop, shadow: style.boxShadow };
     });
-    assert.deepEqual(shell, { radius: '22px', marginLeft: '10px', marginTop: '10px' });
+    assert.deepEqual(shell, { radius: '22px', marginLeft: '10px', marginTop: '10px', shadow: 'none' });
   }
   await btn('最大化').click();
   await waitAppState(s => s.maximized, 'maximize');

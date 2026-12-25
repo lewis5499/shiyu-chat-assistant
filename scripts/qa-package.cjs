@@ -63,6 +63,7 @@ class TestWindow extends EventEmitter {
     assert.equal(options.minimizable, true);
     assert.equal(options.transparent, process.platform === 'win32');
     assert.equal(options.backgroundColor, process.platform === 'win32' ? '#00000000' : '#eef2f7');
+    assert.equal(options.hasShadow, process.platform !== 'win32');
     assert.ok(options.width <= 1440 && options.height <= 900);
     this.bounds = { x: 40, y: 40, width: options.width, height: options.height };
     nativeWindow = this;
